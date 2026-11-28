@@ -286,7 +286,14 @@ export class Editor {
     this.renderer.showHud = false;
     this.renderer.render(this.game, dt);
     this.mouse = this.renderer.screenToWorld(this.mouseScreen.x, this.mouseScreen.y);
-    this.drawOverlay();
+    // hold V for a clean view of the level (for screenshots): no points, markers, hint bar or panels
+    const clean = this.keys.has('KeyV');
+    const vis = clean ? 'hidden' : '';
+    if (this.toolbar.style.visibility !== vis) {
+      this.toolbar.style.visibility = vis;
+      this.panel.style.visibility = vis;
+    }
+    if (!clean) this.drawOverlay();
   }
 
   // ------------------------------------------------------------------ drawing
@@ -1370,6 +1377,7 @@ export class Editor {
           this.showTight = !this.showTight;
           this.buildPanel();
         }),
+        el('div', { class: 'ed-note' }, 'Hold V for a clean view (for screenshots).'),
         button('✕ Exit editor  [E]', () => this.requestExit()),
       ),
     );

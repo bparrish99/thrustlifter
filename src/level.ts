@@ -161,7 +161,7 @@ function seg(a: Vec, b: Vec, pad: PadData | null, bowl = false): Segment {
   };
 }
 
-function insidePoly(p: Vec, pts: Vec[]): boolean {
+export function insidePoly(p: Vec, pts: Vec[]): boolean {
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const a = pts[i];

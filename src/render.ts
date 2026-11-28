@@ -1072,7 +1072,7 @@ export class Renderer {
     text(ctx, 'E', x0 + w + 13, y0 + h - 8, 14, '#ff6a6a', 'center', 0.85);
   }
 
-  /** The end-of-level bonus tally, big in the middle of the screen: rescues (if any), time, fuel, survival, then deaths on the level. */
+  /** The end-of-level bonus tally, big in the middle of the screen: rescues (if any), time, fuel, survival, then the death penalty. */
   private drawTally(game: Game, y: number): void {
     const t = game.tally!;
     const pulse = 1 + 0.06 * Math.sin(this.clock * 30);
@@ -1109,10 +1109,11 @@ export class Renderer {
     text(this.ctx, 'SURVIVAL BONUS', this.w / 2 - 30, row, 30, SURVIVAL_COLOR, 'right', survOn ? 1 : 0.45);
     text(this.ctx, t.survival ? `${POINTS.survival}` : '0', this.w / 2 + 30, row, 52 * (1 + stamp * 0.4) * (survOn && !t.survivalPaid ? pulse : 1), t.survival ? SURVIVAL_COLOR : 'rgba(127,232,255,0.45)', 'left', t.survival ? 1 : 0.6);
     row += 70;
-    // deaths on this level (not a payout: shown throughout, a badge of honour or shame)
-    const deaths = game.deaths;
-    text(this.ctx, 'DEATHS', this.w / 2 - 30, row, 30, DEATHS_COLOR, 'right', 0.85);
-    text(this.ctx, String(deaths), this.w / 2 + 30, row, 52, deaths > 0 ? DEATHS_COLOR : 'rgba(255,106,106,0.45)', 'left', deaths > 0 ? 1 : 0.6);
+    // deaths on this level, charged last (100 each), counting down like the fuel line
+    const penOn = t.stage === 'penalty';
+    const deaths = t.deaths;
+    text(this.ctx, 'DEATHS', this.w / 2 - 30, row, 30, DEATHS_COLOR, 'right', penOn ? 1 : 0.85);
+    text(this.ctx, `${deaths} × −${POINTS.deathPenalty}`, this.w / 2 + 30, row, 52 * (penOn ? pulse : 1), deaths > 0 ? DEATHS_COLOR : 'rgba(255,106,106,0.45)', 'left', deaths > 0 ? 1 : 0.6);
   }
 
   /** A little hostage (the same figure as in the level, standing, arms down) for the carried count. */

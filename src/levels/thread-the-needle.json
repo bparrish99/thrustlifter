@@ -1,7 +1,7 @@
 {
   "name": "THREAD THE NEEDLE",
   "width": 3000,
-  "targetTime": 180,
+  "targetTime": 240,
   "startFuelMin": 50,
   "checkpoints": [
     {
@@ -37,6 +37,11 @@
     {
       "x": 2090,
       "y": -350,
+      "fuel": 40
+    },
+    {
+      "x": 1460,
+      "y": 410,
       "fuel": 40
     }
   ],

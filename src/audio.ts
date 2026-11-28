@@ -318,6 +318,14 @@ export class Sound {
         );
         this.tone(t, { type: 'triangle', f0: 1568, f1: 1568, dur: 1.1, gain: 0.07, attack: 0.004 });
         break;
+      case 'tallyDeath': { // a sour falling "bwomp" per death charged, a step lower each time
+        // midrange on purpose: a bass thunk was inaudible on laptop speakers
+        const down = Math.pow(2, -Math.min(5, (e.value ?? 1) - 1) / 12); // only a few steps: lower and it's bass again
+        this.tone(t, { type: 'square', f0: 523 * down, f1: 392 * down, dur: 0.2, gain: 0.09, attack: 0.003, lowpass: 2400 });
+        this.tone(t, { type: 'sawtooth', f0: 494 * down, f1: 370 * down, dur: 0.2, gain: 0.07, attack: 0.003, lowpass: 2000 }); // slightly sour against the square
+        this.tone(t, { type: 'sine', f0: 140 * down, f1: 70 * down, dur: 0.15, gain: 0.12, attack: 0.003 }); // a little weight underneath
+        break;
+      }
       case 'tallyDone': // final chord
         for (const f of [523.25, 659.25, 783.99, 1046.5]) this.tone(t, { type: 'triangle', f0: f, f1: f, dur: 1.4, gain: 0.08, attack: 0.01, lowpass: 2600 });
         break;

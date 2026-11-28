@@ -51,6 +51,15 @@ describe('editor tools', () => {
     expect(msgs).toMatch(/minimum fuel/);
   });
 
+  it('checkpoint orb room: warns when the orb would hang in the ground, not when a thin rock is between you and it', () => {
+    const hangWarn = (d: typeof t) => validate(d, cfg).some((p) => /room for the orb/.test(p.text));
+    expect(hangWarn({ ...t, checkpoints: [{ x: 1000, y: 740, fuel: 40 }] })).toBe(true); // 60 above the floor
+    expect(hangWarn({ ...t, checkpoints: [{ x: 1000, y: 500, fuel: 40 }] })).toBe(false);
+    // a slab 10 thick between the heli and the orb's spot (the rod passes through rock)
+    const slab = { ...t, terrain: [...t.terrain, [950, 560, 1050, 560, 1050, 570, 950, 570]], checkpoints: [{ x: 1000, y: 500, fuel: 40 }] };
+    expect(hangWarn(slab)).toBe(false);
+  });
+
   it('formats JSON readably and round-trips', () => {
     const s = formatLevel(levelFile('deep-caverns.json')!);
     expect(s).toMatch(/\n {6}0, 2700,\n/);

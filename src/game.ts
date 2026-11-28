@@ -1,6 +1,6 @@
 import { Tutorial } from './tutorial';
 import { config } from './config';
-import { buildLevel, resetGates, segmentsNear, type Bowl, type Gate, type Level, type LevelData, type PadData, type Segment } from './level';
+import { buildLevel, insidePoly, resetGates, segmentsNear, type Bowl, type Gate, type Level, type LevelData, type PadData, type Segment } from './level';
 import { add, closestPointSegment, deg, dist, distPointSegment, dot, len, scale, segmentIntersectionT, segmentsIntersect, sub, type Vec } from './math';
 import {
   ANCHOR,
@@ -66,7 +66,7 @@ export interface Turret {
 
 /** Things that happened this frame, for sound (and anything else that wants to react). */
 export type GameEvent =
-  | { type: 'tallyRescue' | 'tallyTime' | 'tallyFuel' | 'tallySurvival' | 'tallyDone' | 'gate' | 'board' | 'rescued' | 'tankEmpty' | 'enemyLaunch' | 'balloonPop' | 'missile' | 'shieldHit' | 'enemyShot' | 'tether' | 'release' | 'orbLost' | 'delivered' | 'parked' | 'complete' | 'turretDown' | 'heliDown' | 'impact' | 'liftoff' | 'land'; pos?: Vec; value?: number };
+  | { type: 'tallyRescue' | 'tallyTime' | 'tallyFuel' | 'tallySurvival' | 'tallyDeath' | 'tallyDone' | 'gate' | 'board' | 'rescued' | 'tankEmpty' | 'enemyLaunch' | 'balloonPop' | 'missile' | 'shieldHit' | 'enemyShot' | 'tether' | 'release' | 'orbLost' | 'delivered' | 'parked' | 'complete' | 'turretDown' | 'heliDown' | 'impact' | 'liftoff' | 'land'; pos?: Vec; value?: number };
 
 export interface Survivor {
   pos: Vec; // feet
@@ -165,7 +165,7 @@ export interface Message {
 export type Phase = 'playing' | 'dead' | 'complete';
 /** Seconds to linger on the mission-complete results before the next level starts. */
 export const ADVANCE_DELAY = 3;
-export const POINTS = { turret: 100, balloon: 200, guard: 300, rescue: 500, perTenthUnderTarget: 10, perFuelTick: 25, survival: 2000 };
+export const POINTS = { turret: 100, balloon: 200, guard: 300, rescue: 500, perTenthUnderTarget: 10, perFuelTick: 25, survival: 2000, deathPenalty: 100 };
 /** LEDs on the fuel gauge (fuel bonus counts whole lit ticks). */
 export const FUEL_TICKS = 24;
 
@@ -250,7 +250,7 @@ export class Game {
   readyForNext = false;
   /** End-of-level bonus tally in progress (null until the level is complete). */
   tally: {
-    stage: 'intro' | 'rescue' | 'time' | 'pause' | 'fuel' | 'survival' | 'done';
+    stage: 'intro' | 'rescue' | 'time' | 'pause' | 'fuel' | 'survival' | 'penalty' | 'done';
     t: number;
     /** Rescued hostages still to pay out, and how many there were. */
     rescues: number;
@@ -264,6 +264,9 @@ export class Game {
     /** Finished the level without dying: SURVIVAL BONUS, paid last in one hit. */
     survival: boolean;
     survivalPaid: boolean;
+    /** Deaths on the level still to charge (DEATH PENALTY, the last stage), and how many there were. */
+    deaths: number;
+    deathsTotal: number;
   } | null = null;
   /** Bonus time remaining (seconds). Starts at the level's target time, counts down from first lift-off, stops at zero. */
   bonusTime = 0;
@@ -864,7 +867,7 @@ export class Game {
     this.timeBonus = tenthsUnder * POINTS.perTenthUnderTarget;
     const ticks = Math.floor((Math.max(0, this.fuel) / this.cfg.fuelMax) * FUEL_TICKS + 1e-6);
     this.fuelBonus = ticks * POINTS.perFuelTick;
-    this.tally = { stage: 'intro', t: 0, rescues, rescuesTotal: rescues, tenths: tenthsUnder, tenthsTotal: tenthsUnder, ticks, ticksTotal: ticks, acc: 0, sound: 0, survival: this.deaths === 0, survivalPaid: false };
+    this.tally = { stage: 'intro', t: 0, rescues, rescuesTotal: rescues, tenths: tenthsUnder, tenthsTotal: tenthsUnder, ticks, ticksTotal: ticks, acc: 0, sound: 0, survival: this.deaths === 0, survivalPaid: false, deaths: this.deaths, deathsTotal: this.deaths };
     this.bonusTime = tenthsUnder / 10;
     this.fuel = (ticks / FUEL_TICKS) * this.cfg.fuelMax;
     this.ring(h.pos, 160, '#3dff8a', 1.2);
@@ -961,13 +964,30 @@ export class Game {
         t.t = 0;
         this.finishTally();
       }
+      return;
+    }
+    if (t.stage === 'penalty') {
+      // charge each death in turn, a falling "thunk" each; a long list speeds up to finish in ~2.5s
+      const gap = Math.min(0.3, 2.5 / Math.max(1, t.deathsTotal));
+      if (t.deaths > 0 && t.t >= gap) {
+        t.t = 0;
+        t.deaths--;
+        this.score = Math.max(0, this.score - POINTS.deathPenalty); // never below zero
+        this.events.push({ type: 'tallyDeath', value: t.deathsTotal - t.deaths });
+      }
+      if (t.deaths <= 0 && t.t > 0.8) {
+        t.stage = 'done';
+        t.t = 0;
+        this.finishTally();
+      }
     }
   }
 
-  /** Fuel paid out: the survival bonus if you earned it, else the tally's over. */
+  /** Fuel paid out: the survival bonus if you earned it, else the death penalty, else the tally's over. */
   private afterFuel(t: NonNullable<Game['tally']>): void {
     t.t = 0;
     if (t.survival) t.stage = 'survival';
+    else if (t.deaths > 0) t.stage = 'penalty';
     else {
       t.stage = 'done';
       this.finishTally();
@@ -1627,10 +1647,15 @@ export class Game {
     return free;
   }
 
-  /** Is there room for the orb to hang on its rod straight below a heli hovering at p? */
+  /**
+   * Is there room for the orb to hang on its rod straight below a heli hovering at p? Only the orb's
+   * own spot matters: the rod passes through rock, so a thin rock between the heli and the orb is fine
+   * (THREAD THE NEEDLE has a checkpoint above its sliver of rock, with the orb hanging underneath).
+   */
   private orbHangRoom(p: Vec): boolean {
-    const hook = { x: p.x + ANCHOR.x, y: p.y + ANCHOR.y };
-    return this.clearPath(hook, { x: hook.x, y: hook.y + this.cfg.rodLength }, this.cfg.orbRadius + 4);
+    const spot = { x: p.x + ANCHOR.x, y: p.y + ANCHOR.y + this.cfg.rodLength };
+    if (this.level.polygons.some((poly) => insidePoly(spot, poly))) return false;
+    return this.clearPath(spot, spot, this.cfg.orbRadius + 4);
   }
 
   /** Flying distance from `from` to each target over the nav grid (Infinity where there's no way through). */

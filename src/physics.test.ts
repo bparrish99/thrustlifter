@@ -708,6 +708,17 @@ describe('dying with the orb', () => {
     expect(g.heli.pos.x).toBeCloseTo(2600, 0);
   });
 
+  it('carrying: a thin rock between you and the orb is fine (the rod passes through rock), only the orb spot needs room', () => {
+    // a slab 10 thick under the near checkpoint, between the heli and where the orb hangs (THREAD THE NEEDLE)
+    const data = withCps([{ x: 2600, y: 250 }, { x: 1300, y: 450 }]);
+    data.terrain = [...data.terrain, [2550, 300, 2650, 300, 2650, 310, 2550, 310]];
+    const g = carrying(data, { x: 2560, y: 240 });
+    crashNow(g);
+    wait(g, 3);
+    expect(g.heli.pos.x).toBeCloseTo(2600, 0);
+    expect(g.orb.attached).toBe(true);
+  });
+
   it('dying with the orb after it is lost or delivered is unaffected: not carrying, normal respawn', () => {
     const g = new Game(withCps([{ x: 2600, y: 250 }]));
     g.heli.landed = false; g.onLaunchPad = false;
@@ -1182,7 +1193,39 @@ describe('scoring', () => {
       return { score: g.score - g.timeBonus - g.fuelBonus, sawStage };
     };
     expect(finish(0)).toEqual({ score: 2000, sawStage: true });
-    expect(finish(1)).toEqual({ score: 0, sawStage: false });
+    expect(finish(1)).toEqual({ score: -100, sawStage: false }); // no survival bonus, and the death costs 100
+    expect(finish(7)).toEqual({ score: -700, sawStage: false });
+  });
+
+  it('charges 100 per death at the end of the tally, one by one, never taking the score below zero', () => {
+    const finish = (deaths: number, score: number) => {
+      const g = new Game(noGuards);
+      g.balloons = [];
+      g.turrets.forEach((t) => (t.alive = false));
+      g.deaths = deaths;
+      g.score = score;
+      g.orb.delivered = true;
+      g.heli.landed = false; g.onLaunchPad = false;
+      g.heli.pos = { x: 280, y: 790 };
+      g.heli.vel = { x: 0, y: 40 };
+      for (let i = 0; i < 60 && !g.heli.landed; i++) g.update({ ...idle, rotor: 0.3 }, 1 / 60);
+      expect(g.phase).toBe('complete');
+      let charges = 0;
+      for (let i = 0; i < 15 * 60 && g.tally!.stage !== 'done'; i++) {
+        g.events.length = 0;
+        g.update(idle, 1 / 60);
+        charges += g.events.filter((e) => e.type === 'tallyDeath').length;
+      }
+      expect(g.tally!.stage).toBe('done');
+      return { score: g.score, bonuses: g.timeBonus + g.fuelBonus, charges };
+    };
+    const a = finish(3, 5000);
+    expect(a.score).toBe(5000 + a.bonuses - 300);
+    expect(a.charges).toBe(3);
+    const b = finish(200, 1000); // more deaths than the score can pay for
+    expect(b.score).toBe(0); // floor at zero
+    expect(b.charges).toBe(200); // and a long list still finishes in time
+    expect(finish(0, 5000).charges).toBe(0);
   });
 });
 

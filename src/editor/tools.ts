@@ -45,6 +45,14 @@ export function pointInPolygonFlat(p: Vec, flat: number[]): boolean {
   return inside;
 }
 
+/** Room for the orb at the end of its rod straight below a heli hovering at p (matches Game.orbHangRoom). */
+export function orbHangRoom(d: LevelData, p: Vec, cfg: Config): boolean {
+  const spot = { x: p.x + ANCHOR.x, y: p.y + ANCHOR.y + cfg.rodLength };
+  if (insideRock(d, spot)) return false;
+  const r = cfg.orbRadius + 4;
+  return !terrainEdges(d).some(([a, b]) => distPointSegment(spot, a, b) < r);
+}
+
 export function insideRock(d: LevelData, p: Vec): boolean {
   return d.terrain.some((poly) => pointInPolygonFlat(p, poly));
 }
@@ -118,10 +126,10 @@ export function validate(d: LevelData, cfg: Config): Problem[] {
   for (const c of d.checkpoints ?? []) {
     if (!c.fuel) out.push({ level: 'error', text: 'A checkpoint needs a respawn fuel amount.', at: c });
     if (insideRock(d, c)) out.push({ level: 'error', text: 'A checkpoint is inside rock.', at: c });
-    // you can respawn here carrying the orb, hanging on its rod below you: it needs room
-    const g = groundBelow(d, c, 600);
-    if (!insideRock(d, c) && g !== null && g - c.y < ANCHOR.y + cfg.rodLength + 16 + 12)
-      out.push({ level: 'warn', text: 'A checkpoint is too close to the ground for the orb to hang below it (if you die carrying the orb).', at: c });
+    // you can respawn here carrying the orb, hanging on its rod below you: its spot needs room. Rock
+    // between you and the orb is fine (the rod passes through rock), as the game sees it too.
+    if (!insideRock(d, c) && !orbHangRoom(d, c, cfg))
+      out.push({ level: 'warn', text: 'No room for the orb under this checkpoint (if you die carrying the orb, it hangs straight below you, and its spot is in or against rock).', at: c });
   }
   if (insideRock(d, d.orb)) out.push({ level: 'error', text: 'The orb is inside rock.', at: d.orb });
   const g = groundBelow(d, d.orb, 400);
