@@ -207,11 +207,22 @@ export class Menu {
       e.stopPropagation();
       this.pickLevel(1);
     };
+    // two lines: "LEVEL 2 of 9" over the name, in a box as wide as the longest name, so the
+    // arrows never move as you step through the levels
+    const n = this.levelNames.length;
+    const widest = Math.max(...this.levelNames.map((s) => s.length), 10);
+    const title = el('span', { class: 'menu-level-title' }, this.levelNames[this.level] ?? '');
+    title.style.width = `calc(${widest}ch + ${widest * 2}px)`; // ch of its own font, plus the letter spacing
     const picker = el(
       'button',
       { class: 'menu-level', 'data-nav': '' },
       prev,
-      el('span', { class: 'menu-level-name' }, `LEVEL ${this.level + 1} · ${this.levelNames[this.level] ?? ''}`),
+      el(
+        'span',
+        { class: 'menu-level-name' },
+        el('span', { class: 'menu-level-num' }, `LEVEL ${this.level + 1} of ${n}`),
+        title,
+      ),
       next,
     );
     picker.onclick = () => this.pickLevel(1);
@@ -221,7 +232,7 @@ export class Menu {
         'div',
         { class: 'menu-title-screen' },
         el('h1', { class: 'menu-logo' }, 'THRUSTLIFTER'),
-        el('div', { class: 'menu-buttons' }, play, picker, controls),
+        el('div', { class: 'menu-buttons' }, play, el('div', { class: 'menu-level-wrap' }, el('div', { class: 'menu-level-cap' }, 'CHOOSE YOUR STARTING LEVEL'), picker), controls),
         el('div', { class: 'menu-hint' }, firstGamepad() ? 'Gamepad connected' : 'Keyboard or gamepad'),
       ),
     );
@@ -306,12 +317,21 @@ function injectStyles(): void {
   .menu-logo { margin: 0 0 48px; font-size: clamp(40px, 9vw, 110px); letter-spacing: 6px; color: #ffd23f;
     text-shadow: 0 0 18px rgba(255,210,63,0.75), 0 0 48px rgba(255,61,242,0.45); }
   .menu-buttons { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  .menu-title-screen .menu-buttons { width: max-content; margin: 0 auto; align-items: stretch; } /* PLAY, picker, CONTROLS share one width */
   .menu-buttons.row { flex-direction: row; justify-content: center; margin-top: 14px; }
   .menu button.big { min-width: 280px; font-size: 26px; font-weight: bold; padding: 12px 24px; letter-spacing: 4px; }
-  .menu button.menu-level { min-width: 280px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #9fe8ff; }
-  .menu-arrow { color: #ffd23f; padding: 0 6px; }
+  .menu button.menu-level { min-width: 280px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #9fe8ff; padding: 8px 10px; }
+  .menu-arrow { color: #ffd23f; font-size: 22px; padding: 0 8px; flex: none; text-shadow: 0 0 10px rgba(255,210,63,0.6); }
+  .menu-arrow:first-child { animation: menu-nudge-l 1.6s ease-in-out infinite; }
+  .menu-arrow:last-child { animation: menu-nudge-r 1.6s ease-in-out infinite; }
   .menu-arrow:hover { color: #fff; }
-  .menu-level-name { flex: 1; text-align: center; }
+  @keyframes menu-nudge-l { 0%, 70%, 100% { transform: none; } 85% { transform: translateX(-4px); } }
+  @keyframes menu-nudge-r { 0%, 70%, 100% { transform: none; } 85% { transform: translateX(4px); } }
+  .menu-level-name { flex: 1; text-align: center; align-items: center; display: flex; flex-direction: column; gap: 3px; }
+  .menu-level-num { font-size: 12px; letter-spacing: 3px; color: rgba(159,232,255,0.7); }
+  .menu-level-title { font-size: 18px; font-weight: bold; letter-spacing: 2px; white-space: nowrap; }
+  .menu-level-wrap { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .menu-level-cap { font-size: 11px; letter-spacing: 3px; color: rgba(207,233,255,0.55); }
   .menu-hint { margin-top: 36px; color: rgba(207,233,255,0.5); font-size: 13px; }
   .menu-panel { background: rgba(6,5,20,0.88); border: 1px solid rgba(90,252,255,0.3); border-radius: 10px;
     padding: 22px 26px; max-height: 92vh; overflow-y: auto; box-shadow: 0 0 30px rgba(90,252,255,0.12); }
