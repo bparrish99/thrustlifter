@@ -849,7 +849,7 @@ export class Game {
     this.ring(at, 140, '#ffb020', 1);
     this.ring(at, 90, COLORS.orb, 0.8);
     this.explode(at, 50, 220, '#ffb020');
-    const opening = this.level.gates.filter((gt) => gt.opens === 'delivery' && !gt.open);
+    const opening = this.level.gates.filter((gt, i) => gt.opens === 'delivery' && !gt.open && !(this.level.data.gates?.[i].flawless && this.deaths > 0));
     opening.forEach((gt) => (gt.open = true));
     if (opening.length) this.events.push({ type: 'gate' });
     this.sealGates('delivery');

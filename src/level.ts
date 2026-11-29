@@ -26,8 +26,10 @@ export interface LevelData {
   bowl: { x: number; y: number; size?: number };
   /** Energy barriers. `opens: 'delivery'` starts closed and opens when the orb is delivered;
    *  `closes: 'pickup'` starts open and seals when you first grab the orb; `closes: 'delivery'`
-   *  starts open and seals when the orb is delivered. A sealing gate waits until you're clear of it. */
-  gates?: { poly: number[]; opens?: 'delivery'; closes?: 'pickup' | 'delivery' }[];
+   *  starts open and seals when the orb is delivered. A sealing gate waits until you're clear of it.
+   *  `flawless: true` (with `opens: 'delivery'`) opens only if you haven't died yet this level
+   *  (HYPNOTIZE's secret gate, made harder for the owner's $50 bounty). Not editable in the editor. */
+  gates?: { poly: number[]; opens?: 'delivery'; closes?: 'pickup' | 'delivery'; flawless?: boolean }[];
   /** Enemy balloons: drift around (x,y) within `patrol` (default from config) and shoot at you. */
   balloons?: { x: number; y: number; patrol?: number }[];
   /** Fuel tanks sitting on the ground at (x,y): hover over one and hold Space to suck it up. Shootable. */

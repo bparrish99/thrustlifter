@@ -562,7 +562,8 @@
         1510,
         -1020
       ],
-      "opens": "delivery"
+      "opens": "delivery",
+      "flawless": true
     }
   ],
   "survivors": [

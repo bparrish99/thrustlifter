@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULTS } from './config';
 import { Game, STEP, TANK_H, type FrameInput } from './game';
 import provingGround from './levels/proving-ground.json';
+import hypnotize from './levels/hypnotize.json';
 import type { LevelData } from './level';
 import { deg, dist, distPointSegment, segmentsIntersect } from './math';
 import { tankOrbConflict } from './editor/tools';
@@ -792,6 +793,45 @@ describe('gates that seal on delivery', () => {
     g.heli.pos = { x: 1500, y: 400 }; // fly out
     step(g, 0.2);
     expect(g.level.gates[0].open).toBe(false);
+  });
+});
+
+describe("a 'flawless' gate (HYPNOTIZE's secret)", () => {
+  const poly = [1000, 600, 1060, 600, 1060, 860, 1000, 860];
+  const lvl = (flawless: boolean): LevelData => ({ ...(provingGround as LevelData), gates: [{ poly, opens: 'delivery', flawless }] });
+  const deliver = (g: Game) => (g as unknown as { deliver(): void }).deliver();
+  const prep = (g: Game) => { g.heli.landed = false; g.onLaunchPad = false; g.held = true; g.heli.pos = { x: 1500, y: 300 }; };
+
+  it('opens on delivery if you have not died', () => {
+    const g = new Game(lvl(true));
+    prep(g);
+    deliver(g);
+    expect(g.level.gates[0].open).toBe(true);
+  });
+
+  it('stays shut on delivery once you have died this level (an ordinary gate still opens)', () => {
+    for (const flawless of [true, false]) {
+      const g = new Game(lvl(flawless));
+      prep(g);
+      g.deaths = 1;
+      deliver(g);
+      expect(g.level.gates[0].open).toBe(!flawless);
+    }
+  });
+
+  it('once open, stays open if you die afterwards', () => {
+    const g = new Game(lvl(true));
+    prep(g);
+    deliver(g);
+    g.held = false;
+    (g as unknown as { crash(r: string): void }).crash('TEST');
+    expect(g.deaths).toBe(1);
+    for (let i = 0; i < 60 * 6; i++) g.update(idle, 1 / 60); // wait out the respawn
+    expect(g.level.gates[0].open).toBe(true);
+  });
+
+  it('is set on HYPNOTIZE', () => {
+    expect((hypnotize as LevelData).gates?.some((gt) => gt.flawless && gt.opens === 'delivery')).toBe(true);
   });
 });
 
