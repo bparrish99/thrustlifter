@@ -159,6 +159,8 @@ export interface Message {
   color: string;
   t: number;
   life: number;
+  /** The level-name title card at the start of a level (drawn like the front-page logo). */
+  title?: boolean;
 }
 
 /** No lives and no game over (owner's call, 2026-11-27: the game is hard enough to be a rage game): you just respawn. */
@@ -412,6 +414,7 @@ export class Game {
     this.phaseTime = 0;
     this.spawnHeli();
     this.flash(this.level.data.name, undefined, COLORS.orb, 3);
+    this.message!.title = true;
   }
 
   /** Start on the launch pad, or (with `at`) hovering at a checkpoint, held until you touch the controls. */

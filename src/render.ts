@@ -1691,9 +1691,13 @@ export class Renderer {
       // below the corner panels, and shrunk only if the screen is too narrow for it
       const size = Math.min(68, (this.w * 0.92) / (m.text.length * 0.62));
       const my = 250;
-      text(ctx, m.text, this.w / 2, my, size, m.color, 'center', a);
-      if (m.sub) text(ctx, m.sub, this.w / 2, my + size * 0.75, Math.min(24, (this.w * 0.92) / (m.sub.length * 0.62)), C.hud, 'center', a * 0.9);
-      if (game.tally && game.tally.stage !== 'done') this.drawTally(game, my + size * 0.9);
+      if (m.title) {
+        this.drawTitleCard(m.text, m.t, a, my - 45); // a little higher: the tilt drops its left end
+      } else {
+        text(ctx, m.text, this.w / 2, my, size, m.color, 'center', a);
+        if (m.sub) text(ctx, m.sub, this.w / 2, my + size * 0.75, Math.min(24, (this.w * 0.92) / (m.sub.length * 0.62)), C.hud, 'center', a * 0.9);
+        if (game.tally && game.tally.stage !== 'done') this.drawTally(game, my + size * 0.9);
+      }
     }
 
     if (this.paused) {
@@ -1702,9 +1706,98 @@ export class Renderer {
       text(ctx, 'PAUSED', this.w / 2, this.h / 2, 96, C.hud, 'center');
     }
   }
+
+  /**
+   * The level name at the start of a level, styled like the front-page logo: Oxanium, tilted up
+   * at the logo's angle, neon yellow with a pink haze. It punches in, a light sweeps across it,
+   * then it fades.
+   */
+  private drawTitleCard(name: string, t: number, alpha: number, y: number): void {
+    const ctx = this.ctx;
+    const size = Math.min(74, (this.w * 0.8) / (name.length * 0.66));
+    const img = titleImage(name, Math.round(size * 2) / 2);
+    const punch = 1 + 0.18 * Math.pow(1 - clamp(t / 0.22, 0, 1), 2);
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.translate(this.w / 2, y);
+    ctx.rotate((TITLE_TILT * Math.PI) / 180);
+    ctx.scale(punch / this.dpr, punch / this.dpr);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.drawImage(img.glow, -img.w / 2, -img.h / 2);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(img.face, -img.w / 2, -img.h / 2);
+    // the sweep: a soft white band crossing the letters once, just after they land
+    const st = clamp((t - 0.35) / 0.7, 0, 1);
+    if (st > 0 && st < 1) {
+      const bx = -img.w / 2 + st * img.w * 1.2 - img.w * 0.1;
+      const band = img.h * 0.5;
+      ctx.beginPath();
+      ctx.rect(bx - band, -img.h / 2, band * 2, img.h);
+      ctx.clip();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp(alpha, 0, 1) * 0.55 * Math.sin(st * Math.PI);
+      ctx.drawImage(img.white, -img.w / 2, -img.h / 2);
+    }
+    ctx.restore();
+  }
 }
 
 // -------------------------------------------------------------- helpers
+
+/** The front-page logo's tilt and face, shared by the level title card. */
+const TITLE_TILT = -7;
+const TITLE_FONT = 'Oxanium, "Arial Black", sans-serif';
+const titleCache = new Map<string, { glow: HTMLCanvasElement; face: HTMLCanvasElement; white: HTMLCanvasElement; w: number; h: number }>();
+
+/** A level name drawn once per size (in device pixels) into three layers: glow, face, and a white copy for the sweep. */
+function titleImage(s: string, px: number) {
+  const ready = typeof document !== 'undefined' && document.fonts?.check(`800 ${px}px Oxanium`);
+  const key = `${px}|${ready ? 1 : 0}|${s}`;
+  const hit = titleCache.get(key);
+  if (hit) return hit;
+  const font = `800 ${px}px ${TITLE_FONT}`;
+  const probe = document.createElement('canvas').getContext('2d')!;
+  probe.font = font;
+  const tw = probe.measureText(s).width;
+  const pad = Math.ceil(px * 0.9);
+  const w = Math.ceil(tw + pad * 2);
+  const h = Math.ceil(px * 1.2 + pad * 2);
+  const layer = (draw: (c: CanvasRenderingContext2D) => void) => {
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const c = cv.getContext('2d')!;
+    c.font = font;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    draw(c);
+    return cv;
+  };
+  const glow = layer((c) => {
+    c.shadowColor = 'rgba(255,61,242,0.75)';
+    c.shadowBlur = px * 0.55;
+    c.fillStyle = 'rgba(255,61,242,0.35)';
+    c.fillText(s, w / 2, h / 2);
+    c.shadowColor = 'rgba(255,210,63,0.9)';
+    c.shadowBlur = px * 0.22;
+    c.fillStyle = 'rgba(255,210,63,0.6)';
+    c.fillText(s, w / 2, h / 2);
+  });
+  const face = layer((c) => {
+    c.fillStyle = '#ffd23f';
+    c.fillText(s, w / 2, h / 2);
+  });
+  const white = layer((c) => {
+    c.fillStyle = '#ffffff';
+    c.fillText(s, w / 2, h / 2);
+  });
+  const entry = { glow, face, white, w, h };
+  titleCache.set(key, entry);
+  if (titleCache.size > 40) titleCache.delete(titleCache.keys().next().value!);
+  return entry;
+}
+
 
 /** A path along rock edges, joining edges that meet end to end (so corners are drawn as corners). */
 function outlinePath(edges: [Vec, Vec][]): Path2D {
