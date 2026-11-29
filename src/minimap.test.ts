@@ -9,7 +9,8 @@ describe('minimap', () => {
       const b = minimapBounds(d);
       expect(b.x1 - b.x0, f).toBe(d.width);
       for (const p of [...d.pads, d.orb, d.bowl, ...(d.fuelTanks ?? []), ...(d.balloons ?? []), ...d.turrets]) {
-        expect(p.y, f).toBeGreaterThan(b.y0);
+        // anything above the top border (HYPNOTIZE's secret clifftop) is deliberately off the map
+        if (p.y > -1200) expect(p.y, f).toBeGreaterThan(b.y0);
         expect(p.y, f).toBeLessThan(b.y1);
       }
       expect(b.y0, f).toBeGreaterThanOrEqual(-1200); // never above the level's top border (a level may use its full height)

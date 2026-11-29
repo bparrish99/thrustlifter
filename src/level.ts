@@ -49,6 +49,12 @@ export interface LevelData {
   /** Minimum fuel when you respawn on the launch pad. `checkpoints[].fuel` is the same for each
    *  checkpoint. Size these so the next stretch is always possible: no soft-locks. */
   startFuelMin?: number;
+  /** Hand-written messages painted on the sky (easter eggs only: levels otherwise carry no text).
+   *  (x, y) is the centre of the text; `\n` breaks lines; `size` is the letter height (default 44). */
+  notes?: { x: number; y: number; text: string; size?: number }[];
+  /** How high the heli can fly (default y -1500). Only for levels with somewhere to go above that
+   *  (HYPNOTIZE's secret clifftop); raising it on a level whose walls rise past -1500 would let you fly over them. */
+  ceilingY?: number;
   /** Below this y, empty space shows a dark cave backdrop instead of sky. */
   backdropY?: number;
   /** Turrets sit at (x,y) on any surface and align to it automatically (floor, slope, wall, ceiling, pad top).
@@ -105,6 +111,8 @@ export interface Level {
   gates: Gate[];
   /** Deepest terrain y (for camera limits). */
   maxY: number;
+  /** How high the heli can fly (`data.ceilingY`, default y -1500). */
+  ceilingY: number;
   polygons: Vec[][];
   /** The rock's visible surface: polygon edges minus the parts buried inside other rock. */
   outline: [Vec, Vec][];
@@ -299,7 +307,8 @@ export function buildLevel(data: LevelData): Level {
   });
 
   const maxY = polygons.length ? Math.max(...polygons.flat().map((p) => p.y)) : data.bowl.y + 200; // (no rock: a blank editor canvas)
-  return { data, bowl, cradles, pedestal, gates, maxY, polygons, outline, padPolygons, segments, startPad };
+  const ceilingY = data.ceilingY ?? -1500;
+  return { data, bowl, cradles, pedestal, gates, maxY, ceilingY, polygons, outline, padPolygons, segments, startPad };
 }
 
 /** Put every gate back to its starting state. */

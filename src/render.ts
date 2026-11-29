@@ -1,3 +1,4 @@
+import rockSaltUrl from './assets/fonts/RockSalt-Regular.ttf?url';
 import { config } from './config';
 import { minimapBounds, type MapBounds } from './minimap';
 import { stepCamera } from './camera';
@@ -67,6 +68,18 @@ const C = {
 };
 
 const FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+/** Scratchy hand-writing for easter-egg notes in the sky (Rock Salt, Apache 2.0, bundled). Drawn only once loaded. */
+const HAND = '"Rock Salt", cursive';
+let handReady = false;
+if (typeof FontFace !== 'undefined' && typeof document !== 'undefined') {
+  new FontFace('Rock Salt', `url(${rockSaltUrl})`)
+    .load()
+    .then((f) => {
+      document.fonts.add(f);
+      handReady = true;
+    })
+    .catch(() => {});
+}
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
@@ -291,6 +304,7 @@ export class Renderer {
     this.drawPedestal(game); // before the rock, so its buried foot is hidden
     this.drawCradles(game);
     this.drawTerrain(game);
+    this.drawNotes(game);
     this.drawGates(game);
     this.drawBowl(game);
     this.drawTurrets(game);
@@ -1123,6 +1137,43 @@ export class Renderer {
     drawPerson(this.ctx, x, y, k, 'idle', 1, 0, alpha, true);
   }
 
+  /** Hand-written easter-egg notes: chalky marker scrawl, each line a little crooked, with a faint doubled stroke. */
+  private drawNotes(game: Game): void {
+    const notes = game.level.data.notes;
+    if (!notes?.length || !handReady) return;
+    const ctx = this.ctx;
+    for (const n of notes) {
+      if (Math.abs(n.x - this.cam.x) > 2500 || Math.abs(n.y - this.cam.y) > 2000) continue;
+      const size = n.size ?? 44;
+      const lines = n.text.split('\n');
+      const lead = size * 1.9;
+      ctx.save();
+      ctx.translate(n.x, n.y);
+      ctx.rotate(-0.035);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      lines.forEach((line, i) => {
+        // the sign-off is smaller and pushed right, like a signature
+        const last = i === lines.length - 1 && lines.length > 1;
+        const k = last ? 0.8 : 1;
+        const x = last ? size * 4 : (i % 2 ? 1 : -1) * size * 0.3;
+        const y = (i - (lines.length - 1) / 2) * lead;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((i % 2 ? 1 : -1) * 0.012 * (i + 1));
+        ctx.font = `${Math.round(size * k)}px ${HAND}`;
+        ctx.fillStyle = 'rgba(255, 240, 210, 0.35)';
+        ctx.fillText(line, 2.5, 1.5); // doubled stroke
+        ctx.shadowColor = 'rgba(255, 210, 140, 0.8)';
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = '#fff4dc';
+        ctx.fillText(line, 0, 0);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+  }
+
   /** Fuel tanks: a squat canister with a fill gauge; a beam while you're sucking one dry. */
   private drawFuelTanks(game: Game): void {
     const ctx = this.ctx;
@@ -1421,7 +1472,9 @@ export class Renderer {
     for (const p of level.data.pads) bar(p.x, p.y, p.w, p.kind === 'start' ? C.startPad : C.padSafe);
     bar(level.bowl.cx - level.bowl.halfW, level.bowl.rimY + 20, level.bowl.halfW * 2, C.bowl);
     for (const c of level.cradles) bar(c.cx - c.halfW, c.rimY + 20, c.halfW * 2, CRADLE_COLOR);
-    for (const t of game.fuelTanks) if (t.alive) pip({ x: t.pos.x, y: t.pos.y - 10 }, COLORS.fuel, 2, true);
+    // tanks beyond the map's frame stay off it (not squashed onto its edge): HYPNOTIZE's secret clifftop tanks
+    const onMap = (y: number) => y >= bounds.y0 && y <= bounds.y1;
+    for (const t of game.fuelTanks) if (t.alive && onMap(t.pos.y - 10)) pip({ x: t.pos.x, y: t.pos.y - 10 }, COLORS.fuel, 2, true);
     // enemies are deliberately left off (owner's call): you find them by flying
     const orb = game.orb;
     if (!orb.delivered && orb.pos.x > -9999) pip(orb.pos, COLORS.orb, 3);

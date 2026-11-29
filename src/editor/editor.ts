@@ -65,6 +65,8 @@ interface Session {
 
 const SESSION_KEY = 'thrustlifter.editor.session.v1';
 const clone = <T>(v: T): T => structuredClone(v);
+/** Level fields set by hand in the JSON, with no editor controls: carried over from the file on save. */
+const UNEDITED_KEYS = ['notes', 'ceilingY'] as const;
 
 export class Editor {
   active = false;
@@ -1146,6 +1148,10 @@ export class Editor {
     const errors = this.problems.filter((p) => p.level === 'error');
     if (errors.length) return this.flash(`Can't save yet: ${errors[0].text}`);
     const isNew = this.file === null;
+    // level settings the editor has no controls for (the secret note, a raised flight ceiling) are
+    // kept from the saved file, so a draft opened before they were added can't wipe them out
+    const onDisk = this.file ? levelFile(this.file) : undefined;
+    for (const k of UNEDITED_KEYS) if (this.draft[k] === undefined && onDisk?.[k] !== undefined) Object.assign(this.draft, { [k]: clone(onDisk[k]) });
     try {
       const out = await post<{ file: string }>('/__editor/save', {
         file: this.file ?? slugFile(this.draft.name),

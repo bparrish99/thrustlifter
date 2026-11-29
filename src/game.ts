@@ -181,7 +181,6 @@ export const SURVIVOR_CALL_RANGE = 280; // land within this distance and they co
 export const SURVIVOR_SPEED = 70;
 export const TURRET_RADIUS = 22; // dome size; also the collision size
 const RESPAWN_DELAY = 2.2;
-const CEILING = -1500;
 
 export const COLORS = {
   heli: '#ffd23f',
@@ -560,8 +559,8 @@ export class Game {
         const f = thrustForce(h, cfg);
         f.y += Math.max(0, Math.min(1, ctl.dive)) * cfg.diveAccel * h.mass; // straight down, world space
         integrate(h, f, cfg.gravity, cfg.heliDrag, dt);
-        if (h.pos.y < CEILING) {
-          h.pos.y = CEILING;
+        if (h.pos.y < this.level.ceilingY) {
+          h.pos.y = this.level.ceilingY;
           h.vel.y = Math.max(h.vel.y, 0);
         }
       }
@@ -783,7 +782,10 @@ export class Game {
     // delivered once it comes to rest in the bowl's cup; parked once it rests in a holding spot
     const bowl = this.level.bowl;
     const slow = len(orb.vel) < 25;
-    const inside = [bowl, ...this.level.cradles].find((b) => Math.abs(orb.pos.x - b.cx) < b.innerR && orb.pos.y > b.rimY);
+    // in the cup itself: below the rim but no deeper than its bottom (a bowl high above a holding spot mustn't claim the orb)
+    const inside = [bowl, ...this.level.cradles].find(
+      (b) => Math.abs(orb.pos.x - b.cx) < b.innerR && orb.pos.y > b.rimY && orb.pos.y < b.rimY + b.innerR,
+    );
     if (inside && slow) {
       this.settleTime += dt;
       if (this.settleTime > 0.35) {
@@ -853,6 +855,15 @@ export class Game {
     this.sealGates('delivery');
     // no text: the bowl flare, the chime and the lit ORB lamp say it
     this.events.push({ type: 'delivered', pos: at });
+    // already sitting on your pad (a bowl right beside it): the orb settling finishes the mission
+    if (this.phase === 'playing' && this.onStartPad()) this.complete();
+  }
+
+  /** Landed on the start pad right now (touching down is what usually triggers mission complete). */
+  private onStartPad(): boolean {
+    const h = this.heli;
+    const pad = this.level.startPad;
+    return h.landed && Math.abs(h.pos.y - (pad.y - SKID_Y - 0.05)) < 1 && h.pos.x > pad.x - 40 && h.pos.x < pad.x + pad.w + 40;
   }
 
   /** Landed back on the start pad with the orb in the bowl: mission complete. */

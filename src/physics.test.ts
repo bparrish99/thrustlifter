@@ -376,6 +376,36 @@ describe('orb bowl, release and return to base', () => {
     expect(g.phase).toBe('complete');
     expect(g.completedAt).not.toBeNull();
   });
+
+  it('landing on your pad before the orb settles in the bowl still completes the mission once it does', () => {
+    const g = new Game(provingGround as LevelData);
+    const pad = g.level.startPad;
+    g.heli.landed = false; g.onLaunchPad = false;
+    g.heli.pos = { x: pad.x + pad.w / 2, y: pad.y - 60 };
+    g.heli.vel = { x: 0, y: 30 };
+    g.heli.tilt = g.heli.tiltTarget = 0;
+    run(g, 1.5, { rotor: 0.3 });
+    expect(g.heli.landed).toBe(true);
+    // the orb is still rolling into the bowl after touchdown
+    const b = g.level.bowl;
+    Object.assign(g.orb, { pos: { x: b.cx, y: b.rimY - 30 }, vel: { x: 0, y: 0 }, attached: false, free: true });
+    expect(g.phase).toBe('playing');
+    run(g, 3, { rotor: 0 }); // sitting on the pad, rotor idle
+    expect(g.heli.landed).toBe(true);
+    expect(g.orb.delivered).toBe(true);
+    expect(g.phase).toBe('complete');
+  });
+
+  it('the orb settling in the bowl does not complete the mission while you are still flying', () => {
+    const g = new Game(provingGround as LevelData);
+    g.heli.landed = false; g.onLaunchPad = false;
+    g.held = true; // hold the heli in the air (unaffected by physics) while the orb settles
+    const b = g.level.bowl;
+    Object.assign(g.orb, { pos: { x: b.cx, y: b.rimY - 30 }, vel: { x: 0, y: 0 }, attached: false, free: true });
+    run(g, 3);
+    expect(g.orb.delivered).toBe(true);
+    expect(g.phase).toBe('playing');
+  });
 });
 
 describe('turrets', () => {
@@ -1528,6 +1558,18 @@ describe('holding spots', () => {
     expect(g.orb.home).toEqual(c.rest);
   });
 
+  it('a holding spot directly below the bowl parks the orb, not delivers it', () => {
+    const g = new Game({ ...withCradle, bowl: { x: CX - 20, y: 300 } } as LevelData);
+    g.balloons = [];
+    g.turrets.forEach((t) => (t.alive = false));
+    g.update(idle, 1 / 60);
+    g.heli.landed = true;
+    const ev = drop(g, CX, 40);
+    expect(ev).toContain('parked');
+    expect(ev).not.toContain('delivered');
+    expect(g.orb.delivered).toBe(false);
+  });
+
   it('landing on the rim, it rolls in', () => {
     const g = setup();
     const c = g.level.cradles[0];
@@ -1583,5 +1625,22 @@ describe('holding spots', () => {
     g.update({ ...idle, restart: true }, 1 / 60);
     expect(g.orb.pos).toEqual(withCradle.orb);
     expect(g.orb.home).toEqual(withCradle.orb);
+  });
+});
+
+describe('flight ceiling', () => {
+  it('is y -1500 unless the level raises it (HYPNOTIZE, for its secret clifftop)', () => {
+    expect(buildLevel(PROVING_GROUND).ceilingY).toBe(-1500);
+    // tall rock alone doesn't raise it: shipped levels have walls past -1500 that the ceiling keeps you from flying over
+    const tall = { ...PROVING_GROUND, terrain: [...PROVING_GROUND.terrain, [100, -3500, 400, -3500, 400, -3400, 100, -3400]] } as LevelData;
+    expect(buildLevel(tall).ceilingY).toBe(-1500);
+    const raised = { ...tall, ceilingY: -3800 } as LevelData;
+    expect(buildLevel(raised).ceilingY).toBe(-3800);
+    const g = new Game(raised);
+    g.heli.landed = false; g.onLaunchPad = false;
+    g.heli.pos = { x: 250, y: -3550 };
+    g.heli.vel = { x: 0, y: 0 };
+    g.update({ tiltAxis: 0, rotor: 0.5, dive: 0, fire: false, firePressed: false, flip: false, pickup: false, pickupPressed: false } as FrameInput, 1 / 60);
+    expect(g.heli.pos.y).toBeLessThan(-3500);
   });
 });
