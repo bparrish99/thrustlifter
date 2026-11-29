@@ -24,3 +24,15 @@ export const LEVELS: LevelData[] = LEVEL_FILES.map((f) => files[`./${f}`].defaul
 export function levelFile(file: string): LevelData | undefined {
   return files[`./${file}`]?.default;
 }
+
+/**
+ * Which tutorial hints a played level gets: all of them on level 1; just the holding-spot hint on the
+ * first level in the play order that has a holding spot; none elsewhere (or for shelved levels).
+ */
+export function tutorialFor(file: string | null): true | string[] | undefined {
+  if (!file) return undefined;
+  const i = LEVEL_FILES.indexOf(file);
+  if (i === 0) return true;
+  const firstCradle = LEVELS.findIndex((d) => (d.cradles ?? []).length > 0);
+  return i >= 0 && i === firstCradle ? ['cradle'] : undefined;
+}

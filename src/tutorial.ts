@@ -5,7 +5,8 @@ import type { Vec } from './math';
 
 /*
  * First-level tutorial: short hints that float above the thing they're about, the first time you
- * meet it. A deliberate exception to "show, don't tell" (see DESIGN.md), for level 1 only.
+ * meet it. A deliberate exception to "show, don't tell" (see DESIGN.md), for level 1, plus the
+ * holding-spot hint on the first level that has one.
  * Hints name the player's own controls (bindings.ts), as gamepad buttons if they last used a pad.
  * Each hint runs on its own, whatever else is showing: it appears whenever its situation applies, stays
  * until you've done what it says (or for a few seconds), then never again on that run of the level.
@@ -108,6 +109,19 @@ export const TIPS: TipDef[] = [
     maxTime: 12,
   },
   {
+    // the first level with a holding spot gets just this hint (see holdingSpotTipLevel in levels/index.ts)
+    id: 'cradle',
+    lines: () => ['ORB CHECKPOINT: DROP THE ORB IN', 'IF IT BREAKS, IT COMES BACK HERE'],
+    anchor: (g) => {
+      if (!g.orb.attached) return null;
+      const p = nearest(g, g.level.cradles.filter((c) => c.rest.x !== g.orb.home.x || c.rest.y !== g.orb.home.y), (c) => ({ x: c.cx, y: c.rest.y + 30 }), 1.3);
+      return p ? { world: p, lift: 70 } : null;
+    },
+    done: (g) => g.level.cradles.some((c) => c.rest.x === g.orb.home.x && c.rest.y === g.orb.home.y),
+    close: (g) => g.level.cradles.some((c) => Math.abs(g.orb.pos.x - c.cx) < 80 && g.orb.pos.y > c.rimY - 220 && g.orb.pos.y < c.rest.y + 40),
+    maxTime: 12,
+  },
+  {
     id: 'rescue',
     lines: ['RESCUE HOSTAGES'],
     anchor: (g) => {
@@ -173,6 +187,8 @@ const LOST_GRACE = 1.2;
 export class Tutorial {
   /** Hints already shown (finished or timed out). */
   readonly seen = new Set<string>();
+  /** Only these hints (null = all of them, on level 1). */
+  constructor(private readonly only: string[] | null = null) {}
   /** Hints on screen (or fading), each running on its own. */
   private live = new Map<string, { def: TipDef; t: number; out: number; lost: number; at: TipAnchor; vis: number }>();
   private game: Game | null = null;
@@ -181,6 +197,7 @@ export class Tutorial {
     this.game = g;
     const playing = g.phase === 'playing';
     for (const def of TIPS) {
+      if (this.only && !this.only.includes(def.id)) continue;
       const c = this.live.get(def.id);
       if (c) {
         const at = playing ? def.anchor(g) : null;

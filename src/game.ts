@@ -310,9 +310,9 @@ export class Game {
   /** First-level hints (null on other levels). Survives deaths and restarts, so each hint shows once per visit. */
   readonly tutorial: Tutorial | null;
 
-  constructor(data: LevelData, opts: { levelNumber?: number; hasNextLevel?: boolean; finalLevel?: boolean; score?: number; tutorial?: boolean } = {}) {
+  constructor(data: LevelData, opts: { levelNumber?: number; hasNextLevel?: boolean; finalLevel?: boolean; score?: number; tutorial?: boolean | string[] } = {}) {
     this.levelNumber = opts.levelNumber ?? 1;
-    this.tutorial = opts.tutorial ? new Tutorial() : null;
+    this.tutorial = opts.tutorial ? new Tutorial(opts.tutorial === true ? null : opts.tutorial) : null;
     this.hasNextLevel = opts.hasNextLevel ?? false;
     this.finalLevel = opts.finalLevel ?? false;
     this.startScore = opts.score ?? 0;

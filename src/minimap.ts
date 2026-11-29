@@ -31,5 +31,6 @@ export function minimapBounds(d: LevelData): MapBounds {
   ];
   const y0 = Math.min(...things) - 350; // sky above the highest object: room to climb
   const y1 = Math.max(...inner, ...things) + 60; // the deepest floor
-  return { x0: 0, y0: Math.max(top, y0), x1: d.width, y1: Math.min(bottom, y1) };
+  // never above the level's top border (y=-1200), even if a border rock is drawn further up
+  return { x0: 0, y0: Math.max(top, -1200, y0), x1: d.width, y1: Math.min(bottom, y1) };
 }

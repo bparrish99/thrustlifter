@@ -141,3 +141,36 @@ describe('hints get out of the way when you can do the thing', () => {
     expect(showing(g)).not.toContain('fuel');
   });
 });
+
+describe('holding-spot hint', () => {
+  it('goes on level 1 (all hints) and on the first level in the play order with a holding spot (just this one)', async () => {
+    const { tutorialFor, LEVEL_FILES, LEVELS } = await import('./levels');
+    expect(tutorialFor(LEVEL_FILES[0])).toBe(true);
+    const first = LEVELS.findIndex((d) => (d.cradles ?? []).length > 0);
+    expect(first).toBeGreaterThan(0);
+    expect(tutorialFor(LEVEL_FILES[first])).toEqual(['cradle']);
+    LEVEL_FILES.forEach((f, i) => {
+      if (i !== 0 && i !== first) expect(tutorialFor(f)).toBeUndefined();
+    });
+    expect(tutorialFor('proving-ground.json')).toBeUndefined(); // shelved
+  });
+
+  it('shows while carrying the orb near a holding spot, and goes for good once the orb is parked there', async () => {
+    const { LEVELS } = await import('./levels');
+    const data = LEVELS.find((d) => (d.cradles ?? []).length > 0)!;
+    const g = new Game(data, { tutorial: ['cradle'] });
+    const c = g.level.cradles[0];
+    g.onLaunchPad = false;
+    g.heli.landed = false;
+    g.heli.pos = { x: c.cx + 400, y: c.rest.y - 300 };
+    tick(g, 3);
+    expect(showing(g)).toEqual([]); // not carrying: nothing
+    g.orb.attached = true;
+    tick(g, 3);
+    expect(showing(g)).toEqual(['cradle']); // only this hint, even with other things around
+    g.orb.home = { ...c.rest }; // parked
+    tick(g, 10);
+    expect(showing(g)).toEqual([]);
+    expect(g.tutorial!.seen.has('cradle')).toBe(true);
+  });
+});

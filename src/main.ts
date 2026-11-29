@@ -1,6 +1,6 @@
 import { Game, type SaveState } from './game';
 import { Input, firstGamepad } from './input';
-import { LEVELS, LEVEL_FILES } from './levels';
+import { LEVELS, LEVEL_FILES, tutorialFor } from './levels';
 import { Editor } from './editor/editor';
 import { Renderer } from './render';
 import { Sound } from './audio';
@@ -18,7 +18,7 @@ const DEV = import.meta.env.DEV;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 let levelIndex = 0;
 const makeGame = (i: number, carry?: { score: number }) =>
-  new Game(LEVELS[i], { levelNumber: i + 1, hasNextLevel: i + 1 < LEVELS.length, finalLevel: i + 1 === LEVELS.length, score: carry?.score, tutorial: i === 0 });
+  new Game(LEVELS[i], { levelNumber: i + 1, hasNextLevel: i + 1 < LEVELS.length, finalLevel: i + 1 === LEVELS.length, score: carry?.score, tutorial: tutorialFor(LEVEL_FILES[i]) });
 let game = makeGame(levelIndex);
 const renderer = new Renderer(canvas);
 const input = new Input(window);
@@ -68,8 +68,8 @@ let testing = false;
 editor.onTest = (data) => {
   testing = true;
   paused = false;
-  // test-flying level 1 shows its tutorial hints too
-  setGame(new Game(data, { levelNumber: levelIndex + 1, tutorial: editor.file !== null && editor.file === LEVEL_FILES[0] }));
+  // test-flying a level shows its tutorial hints too (level 1, and the first level with a holding spot)
+  setGame(new Game(data, { levelNumber: levelIndex + 1, tutorial: tutorialFor(editor.file) }));
 };
 editor.onExit = () => {
   editor.close();
