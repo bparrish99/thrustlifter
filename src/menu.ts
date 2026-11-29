@@ -233,7 +233,7 @@ export class Menu {
         { class: 'menu-title-screen' },
         el('h1', { class: 'menu-logo' }, 'THRUSTLIFTER'),
         el('div', { class: 'menu-buttons' }, play, el('div', { class: 'menu-level-wrap' }, el('div', { class: 'menu-level-cap' }, 'CHOOSE YOUR STARTING LEVEL'), picker), controls),
-        el('div', { class: 'menu-hint' }, firstGamepad() ? 'Gamepad connected' : 'Keyboard or gamepad'),
+        el('div', { class: 'menu-scrawl' }, 'Better with a keyboard!'),
       ),
     );
   }
@@ -332,7 +332,10 @@ function injectStyles(): void {
   .menu-level-title { font-size: 18px; font-weight: bold; letter-spacing: 2px; white-space: nowrap; }
   .menu-level-wrap { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
   .menu-level-cap { font-size: 11px; letter-spacing: 3px; color: rgba(207,233,255,0.55); }
-  .menu-hint { margin-top: 36px; color: rgba(207,233,255,0.5); font-size: 13px; }
+  /* the owner's hand-written aside under the buttons (Rock Salt, loaded by render.ts) */
+  .menu-scrawl { margin-top: 36px; transform: rotate(-4deg); white-space: nowrap;
+    font: clamp(14px, 1.8vw, 20px) "Rock Salt", cursive; color: #fff4dc;
+    text-shadow: 0 0 8px rgba(255,61,242,0.7), 0 0 2px rgba(255,240,210,0.6); }
   .menu-panel { background: rgba(6,5,20,0.88); border: 1px solid rgba(90,252,255,0.3); border-radius: 10px;
     padding: 22px 26px; max-height: 92vh; overflow-y: auto; box-shadow: 0 0 30px rgba(90,252,255,0.12); }
   .menu-panel h2 { margin: 0 0 14px; text-align: center; color: #ffd23f; letter-spacing: 5px; text-shadow: 0 0 12px rgba(255,210,63,0.6); }
