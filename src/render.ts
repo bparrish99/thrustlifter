@@ -451,7 +451,9 @@ export class Renderer {
     ctx.fillStyle = g;
     ctx.fillRect(-200, y0, W + 400, 300);
     ctx.fillStyle = 'rgb(3,2,8)';
-    ctx.fillRect(-200, y0 + 300, W + 400, game.level.maxY);
+    // down past the deepest rock, wherever the backdrop starts (this used to pass the bottom's y as
+    // the height, so a backdrop starting high stopped short of the bottom)
+    ctx.fillRect(-200, y0 + 300, W + 400, Math.max(0, game.level.maxY - (y0 + 300)) + 1000);
     // Plain black, no far-wall texture: the textured wall (16 stacked see-through layers to fade it
     // in) was the main frame-rate cost on cave levels on weaker machines, so the owner chose black.
   }
