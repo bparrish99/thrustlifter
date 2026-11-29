@@ -6,6 +6,8 @@ import { Renderer } from './render';
 import { Sound } from './audio';
 import { createTuningPanel } from './tuning';
 import { Menu } from './menu';
+import { backdropCamera } from './backdrop';
+import { config } from './config';
 import { ACTIONS, bindings, keyName, padName } from './bindings';
 
 /**
@@ -38,12 +40,15 @@ const setGame = (g: Game) => {
 const menu = new Menu(LEVELS.map((l) => l.name));
 menu.onListening = (on) => (input.suspended = on);
 /** Behind the front page: the picked level, idling (no HUD, no intro message). */
+let backdropT = 0;
 const showBackdrop = (i: number) => {
+  backdropT = 0;
   setGame(makeGame(i));
   game.message = null;
   renderer.showHud = false;
 };
 menu.onPlay = (i) => {
+  renderer.camOverride = null; // the follow camera takes over from the drifting backdrop
   levelIndex = i;
   setGame(makeGame(i));
   renderer.showHud = true;
@@ -160,6 +165,7 @@ function frame(now: number): void {
     if (DEV && m.toggleTuning && tuning) tuning._hidden ? tuning.show() : tuning.hide();
     if (DEV && m.toggleEditor) {
       levelIndex = menu.level;
+      renderer.camOverride = null;
       menu.hide();
       renderer.showHud = true;
       editor.open(LEVELS[levelIndex], LEVEL_FILES[levelIndex] ?? null);
@@ -167,6 +173,11 @@ function frame(now: number): void {
       return;
     }
     renderer.paused = false;
+    // the picked level drifts slowly past behind the menu (never up to HYPNOTIZE's secret: see backdrop.ts)
+    backdropT += dt;
+    const vh = config.viewHeight;
+    const vw = vh * (innerWidth / innerHeight);
+    renderer.camOverride = { ...backdropCamera(game.level.data, backdropT, vw / 2, vh / 2), viewHeight: vh };
     renderer.render(game, dt);
     sound.update(game, true);
     game.events.length = 0;

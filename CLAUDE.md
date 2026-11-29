@@ -33,6 +33,7 @@ terms of how the game plays, not implementation.
 - `src/render.ts`: all drawing (faux-vector glow). No game logic.
 - `src/camera.ts`: the follow camera (framing, smoothing), kept pure so tests can fly it around
 - `src/input.ts`: keyboard + gamepad → `FrameInput`, using the remappable `src/bindings.ts` (actions, defaults, saved bindings, key/button names, `controlLabel` for hints)
+- `src/logo.ts`: the front-page logo (inline SVG: the game heli over THRUSTLIFTER in Oxanium, with glints, sweep, flicker and blinking lights); `src/backdrop.ts`: the slow drift of the picked level behind the front page (kept inside the minimap frame, so HYPNOTIZE's secret never shows)
 - `src/menu.ts`: front page (PLAY, starting-level picker, CONTROLS) and the Controls/remapping screen, an HTML overlay
 - `src/levels/*.json`: level data (polygons, pads, orb, bowl, holding spots (`cradles`), turrets, gates, tanks, balloons, survivors, checkpoints); play order in `src/levels/order.json` (index.ts globs the folder; files not in order.json are "shelved": kept and editable, not played). Tests check new levels are flyable by walking planned routes for clearance (see the Deep Caverns tests).
 - `src/editor/`: in-game level editor (E). `tools.ts` = pure helpers (snapping, validation, JSON formatting, tight-spot analysis, tested); `editor.ts` = UI. `vite.config.ts` adds dev-only endpoints: `POST /__editor/save` writes level files, `POST /__editor/order` rewrites the play order.

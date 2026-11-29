@@ -1,5 +1,6 @@
 import { ACTIONS, bindKey, bindings, bindPad, keyName, padName, resetBindings, saveBindings, type Action } from './bindings';
 import { firstGamepad } from './input';
+import { logoSvg } from './logo';
 
 /*
  * Front page (PLAY, starting level, CONTROLS) and the Controls screen, as an HTML overlay over the game canvas
@@ -192,7 +193,7 @@ export class Menu {
   }
 
   private buildTitle(): void {
-    const play = button('PLAY', 'big', () => {
+    const play = button('PLAY', 'big play', () => {
       this.hide();
       this.onPlay?.(this.level);
     });
@@ -227,11 +228,13 @@ export class Menu {
     );
     picker.onclick = () => this.pickLevel(1);
     const controls = button('CONTROLS', 'big', () => this.show('controls'));
+    const logo = el('h1', { class: 'menu-logo' });
+    logo.innerHTML = logoSvg();
     this.root.replaceChildren(
       el(
         'div',
         { class: 'menu-title-screen' },
-        el('h1', { class: 'menu-logo' }, 'THRUSTLIFTER'),
+        logo,
         el('div', { class: 'menu-buttons' }, play, el('div', { class: 'menu-level-wrap' }, el('div', { class: 'menu-level-cap' }, 'CHOOSE YOUR STARTING LEVEL'), picker), controls),
         el('div', { class: 'menu-scrawl' }, 'Better with a keyboard!'),
       ),
@@ -314,8 +317,8 @@ function injectStyles(): void {
   .menu button:hover, .menu button.focus { background: rgba(90,252,255,0.16); border-color: #5afcff; color: #fff;
     box-shadow: 0 0 14px rgba(90,252,255,0.35); outline: none; }
   .menu-title-screen { text-align: center; }
-  .menu-logo { margin: 0 0 48px; font-size: clamp(40px, 9vw, 110px); letter-spacing: 6px; color: #ffd23f;
-    text-shadow: 0 0 18px rgba(255,210,63,0.75), 0 0 48px rgba(255,61,242,0.45); }
+  .menu-logo { margin: 0 0 28px; line-height: 0; }
+  .menu-logo-svg { width: min(860px, 92vw, 80vh); height: auto; overflow: visible; }
   .menu-buttons { display: flex; flex-direction: column; gap: 14px; align-items: center; }
   .menu-title-screen .menu-buttons { width: max-content; margin: 0 auto; align-items: stretch; } /* PLAY, picker, CONTROLS share one width */
   .menu-buttons.row { flex-direction: row; justify-content: center; margin-top: 14px; }
@@ -327,6 +330,67 @@ function injectStyles(): void {
   .menu-arrow:hover { color: #fff; }
   @keyframes menu-nudge-l { 0%, 70%, 100% { transform: none; } 85% { transform: translateX(-4px); } }
   @keyframes menu-nudge-r { 0%, 70%, 100% { transform: none; } 85% { transform: translateX(4px); } }
+  /* ---- title-screen hardware: the buttons are cockpit panel plates (gunmetal, four corner screws, a
+     status lamp that lights when selected); PLAY sits in a hazard-striped guard like an ignition
+     switch; the level picker is an instrument readout */
+  .menu-title-screen button.big, .menu-title-screen button.menu-level {
+    position: relative; border-radius: 3px; border: 1px solid #05060a; color: #e9dfc6;
+    background:
+      radial-gradient(circle at 9px 9px, #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      radial-gradient(circle at calc(100% - 9px) 9px, #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      radial-gradient(circle at 9px calc(100% - 9px), #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.018) 0 1px, rgba(0,0,0,0.03) 1px 3px),
+      linear-gradient(180deg, #353a43 0%, #22262d 48%, #181b21 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -2px 0 rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.03),
+      0 3px 0 #06070a, 0 6px 14px rgba(0,0,0,0.65);
+    text-shadow: 0 -1px 0 rgba(0,0,0,0.8);
+    transition: transform 60ms, box-shadow 60ms, color 120ms;
+  }
+  .menu-title-screen button.big { padding-left: 44px; padding-right: 44px; }
+  /* status lamp */
+  .menu-title-screen button.big::before {
+    content: ''; position: absolute; left: 22px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #6b3a20, #2a1208); box-shadow: inset 0 0 0 1px #000, 0 0 0 2px #14161a;
+  }
+  .menu-title-screen button.big:hover, .menu-title-screen button.big.focus,
+  .menu-title-screen button.menu-level:hover, .menu-title-screen button.menu-level.focus {
+    color: #fff3c4; border-color: #05060a;
+    background:
+      radial-gradient(circle at 9px 9px, #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      radial-gradient(circle at calc(100% - 9px) 9px, #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      radial-gradient(circle at 9px calc(100% - 9px), #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #8a919c 0 1.6px, #2a2e35 2.2px, transparent 3px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.018) 0 1px, rgba(0,0,0,0.03) 1px 3px),
+      linear-gradient(180deg, #3d434d 0%, #282c34 48%, #1c1f26 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -2px 0 rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,210,63,0.18),
+      0 3px 0 #06070a, 0 6px 14px rgba(0,0,0,0.65), 0 0 18px rgba(255,210,63,0.12);
+    text-shadow: 0 -1px 0 rgba(0,0,0,0.8), 0 0 10px rgba(255,210,63,0.45);
+  }
+  .menu-title-screen button.big:hover::before, .menu-title-screen button.big.focus::before {
+    background: radial-gradient(circle at 35% 35%, #fff6c0, #ffb020 55%, #c06000);
+    box-shadow: inset 0 0 0 1px #000, 0 0 0 2px #14161a, 0 0 10px 2px rgba(255,176,32,0.75);
+  }
+  .menu-title-screen button.big:active, .menu-title-screen button.menu-level:active {
+    transform: translateY(2px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), inset 0 -1px 0 rgba(0,0,0,0.55), 0 1px 0 #06070a, 0 2px 6px rgba(0,0,0,0.6);
+  }
+  /* PLAY: hazard-striped guard round the plate */
+  .menu-title-screen button.play { margin: 8px 0 6px; }
+  .menu-title-screen button.play::after {
+    content: ''; position: absolute; inset: -8px; z-index: -1; border-radius: 5px;
+    background: repeating-linear-gradient(-45deg, #e8b52a 0 9px, #15130c 9px 18px);
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.7), inset 0 2px 3px rgba(255,255,255,0.15), 0 4px 12px rgba(0,0,0,0.7);
+    filter: saturate(0.85) brightness(0.9);
+  }
+  /* level picker: an instrument readout set into the plate */
+  .menu-title-screen button.menu-level { padding: 8px 14px; }
+  .menu-title-screen .menu-level-name { padding: 5px 4px; border-radius: 2px;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,0.28) 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 40%, #0d2a2e, #051214);
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.9), inset 0 0 0 1px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.08); }
+  .menu-title-screen .menu-level-num { color: rgba(127,252,255,0.6); text-shadow: 0 0 6px rgba(127,252,255,0.35); }
+  .menu-title-screen .menu-level-title { color: #9ffcff; text-shadow: 0 0 8px rgba(127,252,255,0.55); }
+  .menu-title-screen .menu-level-cap { font-size: 13px; color: #9dff9d; text-shadow: 0 0 8px rgba(157,255,157,0.45); }
   .menu-level-name { flex: 1; text-align: center; align-items: center; display: flex; flex-direction: column; gap: 3px; }
   .menu-level-num { font-size: 12px; letter-spacing: 3px; color: rgba(159,232,255,0.7); }
   .menu-level-title { font-size: 18px; font-weight: bold; letter-spacing: 2px; white-space: nowrap; }

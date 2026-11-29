@@ -14,7 +14,7 @@ import { ANCHOR, BODY, MAST, NOSE, ROTOR_R, ROTOR_Y, SKID, SKID_TOE, SKID_Y, STR
 
 const P = (x: number, y: number): Vec => ({ x, y });
 /** Decorative helicopter detail (local space, facing right). Collision shapes are in physics.ts. */
-const HELI = {
+export const HELI = {
   boom: [P(-14, -4), P(-44, -4.5), P(-44, -1.5), P(-15, 3)],
   fin: [P(-38, -3.5), P(-46, -13), P(-50, -13), P(-45, -1.5)],
   ventral: [P(-42, -1.5), P(-46, 4)] as [Vec, Vec],
