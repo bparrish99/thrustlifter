@@ -107,8 +107,18 @@ export function updateControls(h: HeliState, input: HeliControls, cfg: Config, d
     h.tiltTarget = 0;
     h.tilt = 0;
   } else {
-    h.tiltTarget = clamp(h.tiltTarget + input.tiltAxis * deg(cfg.tiltRateDeg) * dt, -maxTilt, maxTilt);
+    // Hidden toy (owner, 2026-11-30): max tilt 180 in the dev tuning panel = no limit, so you can loop.
+    // Kept out of the game proper: the 50° cap is part of what makes it feel like a helicopter.
+    const loops = cfg.maxTiltDeg >= 180;
+    h.tiltTarget = h.tiltTarget + input.tiltAxis * deg(cfg.tiltRateDeg) * dt;
+    if (!loops) h.tiltTarget = clamp(h.tiltTarget, -maxTilt, maxTilt);
     h.tilt = approach(h.tilt, h.tiltTarget, cfg.tiltEase, dt);
+    if (loops && Math.abs(h.tilt) > Math.PI) {
+      // a full turn: wrap both back round, so "level" (landing, etc.) is level again
+      const turn = Math.sign(h.tilt) * 2 * Math.PI;
+      h.tilt -= turn;
+      h.tiltTarget -= turn;
+    }
   }
   h.throttle = clamp(input.rotor, 0, 1);
 }

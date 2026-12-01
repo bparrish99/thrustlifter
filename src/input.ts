@@ -5,7 +5,8 @@ import { bindings, lastDevice, type Action } from './bindings';
 /*
  * Reads keyboard + gamepad each frame using the player's bindings (see bindings.ts; remappable on
  * the Controls screen). Defaults: arrows or WASD fly, Z/J fire, X/K turn around, Space = tether /
- * refuel / shield (tap while carrying to drop the orb), Esc/P pause, R restart, M mute.
+ * refuel / shield (tap while carrying to drop the orb), Esc/P pause, R restart, M mute. Optional,
+ * unbound by default: separate "tether · refuel only" and "shield only" buttons (last pressed wins).
  * Gamepad: left stick tilts (and dives when pushed down), RT thrust, LT dive, A tether, X fire,
  * B turn around, Start pause, Select (Back) restart.
  * Dev-only extras (fixed): T tuning panel, E level editor, N next level, 1-9 jump to a level,
@@ -79,6 +80,10 @@ export class Input {
     let flip = this.hit('flip');
     let pickup = this.held('beam');
     let pickupPressed = this.hit('beam');
+    let tether = this.held('tether');
+    let tetherPressed = this.hit('tether');
+    let shield = this.held('shield');
+    let shieldPressed = this.hit('shield');
     let firePressed = this.hit('fire');
     let restart = this.hit('restart');
     let pause = this.hit('pause') || this.p('Tab');
@@ -112,6 +117,10 @@ export class Input {
       flip ||= edge(pb('flip'));
       pickup ||= pressedNow(pb('beam'));
       pickupPressed ||= edge(pb('beam'));
+      tether ||= pressedNow(pb('tether'));
+      tetherPressed ||= edge(pb('tether'));
+      shield ||= pressedNow(pb('shield'));
+      shieldPressed ||= edge(pb('shield'));
       restart ||= edge(pb('restart'));
       pause ||= edge(pb('pause'));
       toggleMute ||= edge(pb('mute'));
@@ -121,7 +130,7 @@ export class Input {
     this.pressed.clear();
     tiltAxis = Math.max(-1, Math.min(1, tiltAxis));
     return {
-      game: { tiltAxis, rotor, dive, fire, firePressed, flip, pickup, pickupPressed, restart },
+      game: { tiltAxis, rotor, dive, fire, firePressed, flip, pickup, pickupPressed, tether, tetherPressed, shield, shieldPressed, restart },
       meta: { pause, toggleTuning, toggleMute, toggleEditor, nextLevel, jumpLevel, saveState, loadState },
     };
   }

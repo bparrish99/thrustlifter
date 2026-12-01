@@ -1,15 +1,20 @@
 import { ACTIONS, bindKey, bindings, bindPad, keyName, padName, resetBindings, saveBindings, type Action } from './bindings';
 import { firstGamepad } from './input';
 import { logoSvg } from './logo';
+import { countStars, loadProgress, resetProgress, starsFor, totalStars, type Stars } from './progress';
 
 /*
  * Front page (PLAY, starting level, CONTROLS) and the Controls screen, as an HTML overlay over the game canvas
  * (the first level idles behind it). The Controls screen lists every action with two keyboard
  * slots and a gamepad slot: click a slot, then press the key or gamepad button you want.
  * Mouse, keyboard (arrows/Enter) and gamepad (d-pad/A, B for back) all work in the menus.
+ * The star total on the front page opens the Stars screen: each level's stars, and a reset.
  */
 
-type Screen = 'title' | 'controls' | null;
+type Screen = 'title' | 'controls' | 'stars' | null;
+
+/** What each star is for, in order (see progress.ts). */
+const STAR_NAMES = ['NO DEATHS', 'BEAT THE CLOCK', 'ALL RESCUED'];
 
 export class Menu {
   screen: Screen = 'title';
@@ -27,8 +32,13 @@ export class Menu {
   private prevAxis = { x: 0, y: 0 };
   private note = '';
   private focus = 0;
+  /** The Stars screen's reset button has been pressed once and is asking to be pressed again. */
+  private confirmReset = false;
 
-  constructor(private levelNames: string[]) {
+  constructor(
+    private levelNames: string[],
+    private levelFiles: string[],
+  ) {
     this.root = document.createElement('div');
     this.root.className = 'menu';
     document.body.append(this.root);
@@ -46,6 +56,7 @@ export class Menu {
     this.listen = null;
     this.note = '';
     this.focus = 0;
+    this.confirmReset = false;
     this.onListening?.(false);
     const pad = firstGamepad();
     this.prevPad = pad ? pad.buttons.map((b) => b.pressed) : [];
@@ -81,7 +92,7 @@ export class Menu {
       if (left) this.side(-1);
       if (right) this.side(1);
       if (edge(0) || (this.screen === 'title' && edge(9))) this.activate();
-      if (edge(1) && this.screen === 'controls') this.show('title');
+      if (edge(1) && (this.screen === 'controls' || this.screen === 'stars')) this.show('title');
       this.prevAxis = { x: pad.axes[0] ?? 0, y: ay };
     }
     this.prevPad = now;
@@ -112,7 +123,7 @@ export class Menu {
     else if (e.code === 'ArrowLeft') this.side(-1);
     else if (e.code === 'ArrowRight') this.side(1);
     else if (e.code === 'Enter' || e.code === 'Space') this.activate();
-    else if (e.code === 'Escape' && this.screen === 'controls') this.show('title');
+    else if (e.code === 'Escape' && (this.screen === 'controls' || this.screen === 'stars')) this.show('title');
   }
 
   private focusables(): HTMLElement[] {
@@ -187,6 +198,7 @@ export class Menu {
     if (!this.screen) return this.root.replaceChildren();
     const keepFocus = this.focus;
     if (this.screen === 'title') this.buildTitle();
+    else if (this.screen === 'stars') this.buildStars();
     else this.buildControls();
     this.focus = Math.min(keepFocus, Math.max(0, this.focusables().length - 1));
     this.paintFocus();
@@ -211,6 +223,7 @@ export class Menu {
     // two lines: "LEVEL 2 of 9" over the name, in a box as wide as the longest name, so the
     // arrows never move as you step through the levels
     const n = this.levelNames.length;
+    const progress = loadProgress();
     const widest = Math.max(...this.levelNames.map((s) => s.length), 10);
     const title = el('span', { class: 'menu-level-title' }, this.levelNames[this.level] ?? '');
     title.style.width = `calc(${widest}ch + ${widest * 2}px)`; // ch of its own font, plus the letter spacing
@@ -223,11 +236,15 @@ export class Menu {
         { class: 'menu-level-name' },
         el('span', { class: 'menu-level-num' }, `LEVEL ${this.level + 1} of ${n}`),
         title,
+        starRow(starsFor(progress, this.levelFiles[this.level] ?? ''), 'menu-level-stars'),
       ),
       next,
     );
     picker.onclick = () => this.pickLevel(1);
     const controls = button('CONTROLS', 'big', () => this.show('controls'));
+    // star total: opens the Stars screen
+    const starsBtn = button('', 'big menu-stars-btn', () => this.show('stars'));
+    starsBtn.append(starSvg(true, 26), el('span', {}, `${totalStars(progress, this.levelFiles)} / ${n * 3}`));
     const logo = el('h1', { class: 'menu-logo' });
     logo.innerHTML = logoSvg();
     this.root.replaceChildren(
@@ -235,8 +252,58 @@ export class Menu {
         'div',
         { class: 'menu-title-screen' },
         logo,
-        el('div', { class: 'menu-buttons' }, play, el('div', { class: 'menu-level-wrap' }, el('div', { class: 'menu-level-cap' }, 'CHOOSE YOUR STARTING LEVEL'), picker), controls),
+        el('div', { class: 'menu-buttons' }, play, el('div', { class: 'menu-level-wrap' }, el('div', { class: 'menu-level-cap' }, 'CHOOSE YOUR STARTING LEVEL'), picker), starsBtn, controls),
         el('div', { class: 'menu-scrawl' }, 'Better with a keyboard!'),
+      ),
+    );
+  }
+
+  /** Each played level's stars, the total, and a reset (press twice). */
+  private buildStars(): void {
+    const progress = loadProgress();
+    const rows = this.levelFiles.map((f, i) => {
+      const st = starsFor(progress, f);
+      return el(
+        'div',
+        { class: `menu-star-row${countStars(st) === 3 ? ' full' : ''}` },
+        el('div', { class: 'menu-star-num' }, String(i + 1)),
+        el('div', { class: 'menu-star-name' }, this.levelNames[i] ?? f),
+        ...st.map((on, k) => {
+          const c = el('div', { class: 'menu-star-cell' }, starSvg(on, 22));
+          c.title = STAR_NAMES[k];
+          return c;
+        }),
+      );
+    });
+    const total = totalStars(progress, this.levelFiles);
+    const reset = button(this.confirmReset ? 'REALLY ERASE ALL STARS?' : 'RESET PROGRESS', this.confirmReset ? 'danger' : '', () => {
+      if (!this.confirmReset) {
+        this.confirmReset = true;
+        this.note = 'Press again to erase every star. This can’t be undone.';
+      } else {
+        resetProgress();
+        this.confirmReset = false;
+        this.note = 'Progress reset.';
+      }
+      this.build();
+    });
+    const totalEl = el('div', { class: 'menu-star-total' }, starSvg(true, 30), el('span', {}, `${total} / ${this.levelFiles.length * 3}`));
+    this.root.replaceChildren(
+      el(
+        'div',
+        { class: 'menu-panel menu-stars' },
+        el('h2', {}, 'STARS'),
+        totalEl,
+        el(
+          'div',
+          { class: 'menu-star-row menu-head' },
+          el('div', {}, ''),
+          el('div', {}, ''),
+          ...STAR_NAMES.map((s) => el('div', {}, s)),
+        ),
+        ...rows,
+        el('div', { class: 'menu-status' }, this.note),
+        el('div', { class: 'menu-buttons row' }, reset, button('BACK', '', () => this.show('title'))),
       ),
     );
   }
@@ -282,6 +349,30 @@ export class Menu {
       ),
     );
   }
+}
+
+/** A star as inline SVG: gold when earned, a dim outline when not. */
+function starSvg(on: boolean, size: number): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '-12 -12 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('class', `menu-star${on ? ' on' : ''}`);
+  const pts: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 ? 4.6 : 10.5;
+    pts.push(`${(Math.cos(a) * r).toFixed(2)},${(Math.sin(a) * r).toFixed(2)}`);
+  }
+  const poly = document.createElementNS(ns, 'polygon');
+  poly.setAttribute('points', pts.join(' '));
+  svg.append(poly);
+  return svg;
+}
+
+function starRow(st: Stars, cls: string): HTMLElement {
+  return el('span', { class: cls }, ...st.map((on) => starSvg(on, 16)));
 }
 
 function label(a: Action): string {
@@ -413,6 +504,22 @@ function injectStyles(): void {
   .menu button.slot.pad { color: #ffd23f; }
   .menu button.slot.listening { background: rgba(255,210,63,0.25); border-color: #ffd23f; color: #fff; animation: menu-blink 0.6s infinite alternate; }
   @keyframes menu-blink { from { opacity: 1; } to { opacity: 0.45; } }
+  /* stars: gold when earned, dim outlines when not */
+  .menu-star { flex: none; overflow: visible; }
+  .menu-star polygon { fill: rgba(8,6,24,0.6); stroke: rgba(207,233,255,0.35); stroke-width: 1.4; stroke-linejoin: round; }
+  .menu-star.on polygon { fill: #ffd23f; stroke: #fff0a0; filter: drop-shadow(0 0 3px rgba(255,190,40,0.8)); }
+  .menu-level-stars { display: flex; gap: 4px; justify-content: center; margin-top: 2px; }
+  .menu-title-screen button.menu-stars-btn { display: flex; align-items: center; justify-content: center; gap: 12px; color: #ffe27a; }
+  .menu-stars { min-width: 640px; }
+  .menu-star-total { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 28px; font-weight: bold;
+    letter-spacing: 3px; color: #ffe27a; text-shadow: 0 0 10px rgba(255,210,63,0.5); margin: -4px 0 16px; }
+  .menu-star-row { display: grid; grid-template-columns: 34px 1fr 110px 130px 120px; gap: 8px; align-items: center; margin: 4px 0; }
+  .menu-star-row.menu-head { font-size: 11px; }
+  .menu-star-num { color: rgba(207,233,255,0.55); text-align: right; }
+  .menu-star-name { font-weight: bold; letter-spacing: 1px; white-space: nowrap; }
+  .menu-star-row.full .menu-star-name { color: #ffe27a; }
+  .menu-star-cell { display: flex; justify-content: center; }
+  .menu button.danger { border-color: #ff6a6a; color: #ffb0b0; background: rgba(80,10,20,0.6); }
   .menu-status { min-height: 20px; margin-top: 10px; text-align: center; color: #ffcf66; }
   `;
   document.head.append(s);

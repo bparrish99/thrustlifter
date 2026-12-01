@@ -9,6 +9,7 @@ import { Menu } from './menu';
 import { backdropCamera } from './backdrop';
 import { config } from './config';
 import { ACTIONS, bindings, keyName, padName } from './bindings';
+import { recordStars } from './progress';
 
 /**
  * Developer tools (level editor E, tuning panel T, number keys 1-9 to jump levels) exist only when
@@ -37,7 +38,7 @@ const setGame = (g: Game) => {
 
 // ---------------------------------------------------------------- front page
 
-const menu = new Menu(LEVELS.map((l) => l.name));
+const menu = new Menu(LEVELS.map((l) => l.name), LEVEL_FILES);
 menu.onListening = (on) => (input.suspended = on);
 /** Behind the front page: the picked level, idling (no HUD, no intro message). */
 let backdropT = 0;
@@ -125,7 +126,8 @@ function drawPauseExtras(): void {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
-    const lines = ACTIONS.map((a) => {
+    // controls with nothing bound (e.g. the optional split tether/shield) aren't listed
+    const lines = ACTIONS.filter((a) => bindings[a.id].keys.some(Boolean) || bindings[a.id].pad >= 0).map((a) => {
       const b = bindings[a.id];
       const keys = b.keys.filter(Boolean).map(keyName).join(' / ') || '—';
       const pad = b.pad >= 0 ? `   ·   ${padName(b.pad)}` : '';
@@ -148,14 +150,45 @@ let savedState: SaveState | null = null;
 /** Dev: small confirmation line at the top of the screen. */
 let devNote: { text: string; t: number } | null = null;
 let paused = false;
+/** The run whose stars were last saved (each mission complete makes a new stars array). */
+let starsSavedFor: unknown = null;
+
+/**
+ * The mouse cursor never covers the screen while you fly: hidden during play, wherever the mouse is
+ * (owner's call). It comes back on the pause screen, mission complete, the front page, the editor,
+ * and with the tuning panel open. (Hidden rather than pointer-locked: pointer lock shows a browser
+ * banner and takes over Esc, the pause key.)
+ */
+//
+// Browsers only redraw the cursor when the mouse moves or the layout under it changes, so a style
+// change alone left the arrow on screen when you started with the keyboard (owner caught it). So
+// during play a transparent, cursor-less layer covers everything: showing it is a layout change,
+// which makes the browser refresh the cursor at once, however the level was started.
+const cursorShield = document.createElement('div');
+cursorShield.style.cssText = 'position:fixed;inset:0;z-index:15;cursor:none;display:none;background:transparent';
+document.body.append(cursorShield);
+let cursorHidden = false;
+function updateCursor(): void {
+  const flying = !menu.open && !editor.active && !paused && game.phase !== 'complete' && (!tuning || tuning._hidden);
+  if (flying === cursorHidden) return;
+  cursorHidden = flying;
+  cursorShield.style.display = flying ? 'block' : 'none';
+  document.documentElement.classList.toggle('hide-cursor', flying);
+}
+const cursorStyle = document.createElement('style');
+cursorStyle.textContent = 'html.hide-cursor, html.hide-cursor * { cursor: none !important; }';
+document.head.append(cursorStyle);
 
 function frame(now: number): void {
+  updateCursor();
   const dt = Math.min((now - last) / 1000, 0.05);
   renderer.noteFrame(now - last);
   last = now;
 
+  // (a gamepad press in menu.frame() can start the game right here, closing the menu: check again
+  // after it, or the backdrop camera below would be pinned on the new game and never follow the heli)
+  if (menu.open) menu.frame();
   if (menu.open) {
-    menu.frame();
     if (backdropLevel !== menu.level) {
       backdropLevel = menu.level;
       showBackdrop(menu.level);
@@ -267,6 +300,12 @@ function frame(now: number): void {
   const frozen = paused || loadHold;
   renderer.paused = paused;
   if (!frozen) game.update(gi, dt);
+  // mission complete: save the run's stars (not on editor test flights), once per run
+  if (game.stars && starsSavedFor !== game.stars && !testing) {
+    starsSavedFor = game.stars;
+    const file = LEVEL_FILES[levelIndex];
+    if (file) game.starsFresh = recordStars(file, game.stars);
+  }
   renderer.render(game, frozen ? 0 : dt);
   if (paused) drawPauseExtras();
   if (testing) {

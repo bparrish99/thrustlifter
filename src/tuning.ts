@@ -18,7 +18,7 @@ const FOLDERS: [string, Spec[], boolean][] = [
   [
     'Tilt',
     [
-      ['maxTiltDeg', 5, 60, 1, 'max tilt °'],
+      ['maxTiltDeg', 5, 180, 1, 'max tilt ° (180 = loops)'], // loops: a hidden toy for the owner (dev panel only)
       ['tiltRateDeg', 10, 240, 1, 'tilt rate °/s'],
       ['tiltEase', 1, 30, 0.5, 'tilt ease'],
     ],

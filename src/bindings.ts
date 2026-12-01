@@ -4,7 +4,7 @@
  * down dives) whatever the button bindings are.
  */
 
-export type Action = 'left' | 'right' | 'rotor' | 'dive' | 'fire' | 'flip' | 'beam' | 'pause' | 'restart' | 'mute';
+export type Action = 'left' | 'right' | 'rotor' | 'dive' | 'fire' | 'flip' | 'beam' | 'tether' | 'shield' | 'pause' | 'restart' | 'mute';
 
 export interface ActionInfo {
   id: Action;
@@ -21,6 +21,10 @@ export const ACTIONS: ActionInfo[] = [
   { id: 'fire', label: 'Fire' },
   { id: 'flip', label: 'Turn around' },
   { id: 'beam', label: 'Tether · refuel · shield', note: 'hold; tap while carrying to drop the orb' },
+  // optional split controls (owner, 2026-11-30: one button is the right way to play, but players
+  // asked for a separate shield). Unbound by default. Whichever you pressed last wins.
+  { id: 'tether', label: 'Tether · refuel only', note: 'optional: for a separate shield button' },
+  { id: 'shield', label: 'Shield only', note: 'optional: the last one pressed wins' },
   { id: 'pause', label: 'Pause' },
   { id: 'restart', label: 'Restart level' },
   { id: 'mute', label: 'Mute' },
@@ -43,6 +47,8 @@ export const DEFAULT_BINDINGS: Bindings = {
   fire: { keys: ['KeyZ', 'KeyJ'], pad: 2 }, // X / Square
   flip: { keys: ['KeyX', 'KeyK'], pad: 1 }, // B / Circle
   beam: { keys: ['Space', ''], pad: 0 }, // A / Cross
+  tether: { keys: ['', ''], pad: -1 }, // optional split controls: unbound by default
+  shield: { keys: ['', ''], pad: -1 },
   pause: { keys: ['Escape', 'KeyP'], pad: 9 }, // Start
   restart: { keys: ['KeyR', ''], pad: 8 }, // Select / Back / View
   mute: { keys: ['KeyM', ''], pad: -1 },
@@ -164,6 +170,12 @@ export function padName(i: number): string {
 
 /** Which kind of controller the player last used (hints show that one's buttons). */
 export const lastDevice: { kind: 'keys' | 'pad' } = { kind: 'keys' };
+
+/** The action has a key or gamepad button bound. */
+export function hasBinding(action: Action): boolean {
+  const b = bindings[action];
+  return b.keys.some(Boolean) || b.pad >= 0;
+}
 
 /** How to name an action's control in on-screen hints, e.g. "↑" or "RT" (or "↑ / W" with both=true). */
 export function controlLabel(action: Action, both = false): string {

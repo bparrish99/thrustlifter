@@ -43,6 +43,8 @@ export class Sound {
   private lastT = 0;
   private sfx!: GainNode; // effects volume (end of chain)
   private sfxIn!: GainNode; // effects voices connect here
+  /** Effects voices that want crunch connect here: soft-clipped (overtones a laptop speaker can play), then into sfxIn. */
+  private gritIn!: GainNode;
   private noise!: AudioBuffer;
   private brown!: AudioBuffer;
   muted = false;
@@ -89,6 +91,21 @@ export class Sound {
     wet.gain.value = 0.4;
     this.sfxIn.connect(comp);
     this.sfxIn.connect(send).connect(verb).connect(wet).connect(comp);
+    // grit: a tanh soft-clipper for explosions, so their low end grows audible low-mid harmonics
+    // (laptop speakers can't play the sub-bass; the distortion puts its weight where they can)
+    this.gritIn = ctx.createGain();
+    this.gritIn.gain.value = 2.2; // drive
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * 2.5);
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+    const gritTone = ctx.createBiquadFilter();
+    gritTone.type = 'lowpass';
+    gritTone.frequency.value = 1900; // keep the fizz off the distortion (1400 was a tad muffled)
+    const gritOut = ctx.createGain();
+    gritOut.gain.value = 0.45;
+    this.gritIn.connect(shaper).connect(gritTone).connect(gritOut).connect(this.sfxIn);
     const sfxTone = ctx.createBiquadFilter();
     sfxTone.type = 'lowpass';
     sfxTone.frequency.value = 5000; // keep the treble soft
@@ -130,7 +147,7 @@ export class Sound {
     air.connect(this.beamAir).connect(airLevel).connect(this.beamGain);
     air.start();
 
-    // shield: a soft electric hum (two tones a fifth apart) with a fast shimmer
+    // shield: a soft electric hum (two tones a fifth apart) with a fast shimmer, and a phased low buzz (below)
     const s1 = ctx.createOscillator();
     s1.type = 'sine';
     s1.frequency.value = 196;
@@ -145,7 +162,7 @@ export class Sound {
     const shimmerDepth = ctx.createGain();
     shimmerDepth.gain.value = 0.25;
     const shieldMix = ctx.createGain();
-    shieldMix.gain.value = 0.75;
+    shieldMix.gain.value = 0.62; // (was 0.75 before the whine went on top)
     shimmer.connect(shimmerDepth).connect(shieldMix.gain);
     s1.connect(shieldMix);
     s2.connect(s2lvl).connect(shieldMix);
@@ -155,7 +172,58 @@ export class Sound {
     this.shieldGain = ctx.createGain();
     this.shieldGain.gain.value = 0;
     shieldMix.connect(shieldTone).connect(this.shieldGain).connect(this.sfxIn);
-    for (const o of [s1, s2, shimmer]) o.start();
+    // ...plus a low, swirling buzz in the same register (owner, 2026-11-30: the hum alone was "just a low
+    // hum", but a high whine was too trebly): two detuned sawtooths at the hum's root (they beat slowly),
+    // kept under ~900 Hz, through a slowly swept phaser (four all-pass stages mixed with the dry tone)
+    // and then a gentle flange (a short, slowly wobbling delay). It stays a hum, but it moves.
+    const w1 = ctx.createOscillator();
+    w1.type = 'sawtooth';
+    w1.frequency.value = 147;
+    const w2 = ctx.createOscillator();
+    w2.type = 'sawtooth';
+    w2.frequency.value = 148.2;
+    const wTone = ctx.createBiquadFilter();
+    wTone.type = 'lowpass';
+    wTone.frequency.value = 850;
+    const wIn = ctx.createGain();
+    wIn.gain.value = 0.5;
+    w1.connect(wTone);
+    w2.connect(wTone);
+    wTone.connect(wIn);
+    const phased = ctx.createGain();
+    wIn.connect(phased); // dry half of the phaser
+    const phLfo = ctx.createOscillator();
+    phLfo.frequency.value = 0.55;
+    const phDepth = ctx.createGain();
+    phDepth.gain.value = 300;
+    phLfo.connect(phDepth);
+    let chain: AudioNode = wIn;
+    for (let i = 0; i < 4; i++) {
+      const ap = ctx.createBiquadFilter();
+      ap.type = 'allpass';
+      ap.frequency.value = 450;
+      ap.Q.value = 0.6;
+      phDepth.connect(ap.frequency);
+      chain = chain.connect(ap);
+    }
+    chain.connect(phased);
+    const flDelay = ctx.createDelay(0.02);
+    flDelay.delayTime.value = 0.0035;
+    const flLfo = ctx.createOscillator();
+    flLfo.frequency.value = 0.31;
+    const flDepth = ctx.createGain();
+    flDepth.gain.value = 0.0025;
+    flLfo.connect(flDepth).connect(flDelay.delayTime);
+    const flFb = ctx.createGain();
+    flFb.gain.value = 0.55;
+    const whine = ctx.createGain();
+    whine.gain.value = 0.4;
+    phased.connect(whine);
+    phased.connect(flDelay);
+    flDelay.connect(flFb).connect(flDelay);
+    flDelay.connect(whine);
+    whine.connect(this.shieldGain);
+    for (const o of [s1, s2, shimmer, w1, w2, phLfo, flLfo]) o.start();
 
     // enemy rotors: a lighter, higher chop, loudest when a guard heli is close
     const eNoise = ctx.createBufferSource();
@@ -268,11 +336,22 @@ export class Sound {
     if (e.pos && listener) v = Math.max(0.15, Math.min(1, 1 - Math.hypot(e.pos.x - listener.x, e.pos.y - listener.y) / 1600));
     const t = ctx.currentTime + 0.005;
     switch (e.type) {
-      case 'missile': // ignition thump, then a roaring burn that trails off
-        this.tone(t, { type: 'sine', f0: 150, f1: 55, dur: 0.25, gain: 0.55 * v });
-        this.noiseHit(t, { dur: 1.0, type: 'bandpass', f0: 700, f1: 1300, q: 0.9, gain: 0.55 * v, attack: 0.04 });
-        this.noiseHit(t, { dur: 1.1, type: 'lowpass', f0: 700, f1: 250, gain: 0.7 * v, attack: 0.03, brown: true });
+      case 'missile': { // a launch-tube thud with a bassy "pewww": low thump, a short dark puff of exhaust,
+        // and a low falling tone sustained under it. Owner, 2026-11-30: the old one-second bright roar ("WHOOSH WHOOSH") was
+        // annoying and treble-y; a pure "pew" (falling square-wave zap) was too arcade. This is between.
+        const p = 0.94 + Math.random() * 0.12; // a hair of variation per shot
+        this.tone(t, { type: 'sine', f0: 170 * p, f1: 60, dur: 0.16, gain: 0.45 * v, attack: 0.002 });
+        this.noiseHit(t, { dur: 0.3, type: 'lowpass', f0: 1100, f1: 260, gain: 0.55 * v, attack: 0.008, brown: true });
+        this.noiseHit(t, { dur: 0.12, type: 'bandpass', f0: 900, f1: 500, q: 0.8, gain: 0.12 * v, attack: 0.004 });
+        // the "pewww": a low, sustained falling tone with a soft growl under it (owner: the thud alone was just a thud),
+        // through a flange that sweeps as it falls, a jet-like swirl of the missile tearing away (owner's pick of effects);
+        // a faint breath of exhaust goes through it too, since the flange needs overtones to be heard
+        const fl = this.flanger(t, 0.75);
+        this.tone(t, { type: 'triangle', f0: 510 * p, f1: 110 * p, dur: 0.75, gain: 0.17 * v, attack: 0.004, lowpass: 1300, out: fl });
+        this.tone(t, { type: 'sawtooth', f0: 255 * p, f1: 58 * p, dur: 0.7, gain: 0.06 * v, attack: 0.004, lowpass: 900, out: fl });
+        this.noiseHit(t, { dur: 0.6, type: 'bandpass', f0: 1100, f1: 450, q: 0.7, gain: 0.08 * v, attack: 0.02, out: fl });
         break;
+      }
       case 'tankEmpty': // drained: a hollow little clunk
         this.tone(t, { type: 'triangle', f0: 300, f1: 160, dur: 0.2, gain: 0.25 * v });
         this.ring(t, 900, 0.3, 0.12 * v);
@@ -329,11 +408,23 @@ export class Sound {
       case 'tallyDone': // final chord
         for (const f of [523.25, 659.25, 783.99, 1046.5]) this.tone(t, { type: 'triangle', f0: f, f1: f, dur: 1.4, gain: 0.08, attack: 0.01, lowpass: 2600 });
         break;
-      case 'balloonPop': // pop! then a rubbery flap of falling scraps
-        this.noiseHit(t, { dur: 0.12, type: 'highpass', f0: 1200, f1: 600, gain: 0.6 * v });
-        this.tone(t, { type: 'sine', f0: 160, f1: 70, dur: 0.25, gain: 0.5 * v });
-        this.tone(t + 0.05, { type: 'triangle', f0: 420, f1: 140, dur: 0.5, gain: 0.08 * v, lowpass: 1200 });
-        this.boom(t, 0.3, v * 0.6);
+      case 'star': { // a star stamps in on the results: a punchy thump and a bright bell "ching" with a sparkle on top, a step higher per star
+        const up = Math.pow(2, ([0, 4, 7][Math.min(2, (e.value ?? 1) - 1)]) / 12);
+        this.tone(t, { type: 'sine', f0: 220, f1: 110, dur: 0.18, gain: 0.22, attack: 0.002 });
+        this.noiseHit(t, { dur: 0.05, type: 'highpass', f0: 3000, f1: 2000, gain: 0.15 });
+        for (const f of [783.99, 1174.66, 1567.98]) this.tone(t, { type: 'triangle', f0: f * up, f1: f * up, dur: 0.9, gain: 0.1 * up * up, // louder as it climbs: the master treble cut eats the higher ones
+ attack: 0.003, lowpass: 4200 });
+        [2093, 2637, 3136].forEach((f, i) => this.tone(t + 0.05 + i * 0.04, { type: 'sine', f0: f * up, f1: f * up, dur: 0.35, gain: 0.04, attack: 0.002 }));
+        break;
+      }
+      case 'balloonPop': // the skin pops, then its payload goes off: a mid-size blast (bigger than a missile on rock,
+        // smaller than a turret), a few crackles and some light debris. Owner, 2026-11-30: it used to be little
+        // more than a balloon popping; "it's a big technological balloon with explosives on it"
+        this.noiseHit(t, { dur: 0.1, type: 'highpass', f0: 1200, f1: 600, gain: 0.5 * v });
+        this.tone(t, { type: 'sine', f0: 160, f1: 70, dur: 0.2, gain: 0.4 * v });
+        this.tone(t + 0.04, { type: 'triangle', f0: 420, f1: 140, dur: 0.4, gain: 0.07 * v, lowpass: 1200 });
+        this.boom(t + 0.03, 0.75, v * 0.85);
+        this.debris(t + 0.05, 3, v * 0.6);
         break;
       case 'enemyLaunch': // guard spinning up: a rising whoosh with a turbine whine
         this.noiseHit(t, { dur: 1.2, type: 'bandpass', f0: 250, f1: 900, q: 1.2, gain: 0.45 * v, attack: 0.4 });
@@ -349,8 +440,11 @@ export class Sound {
         this.tone(t, { type: 'square', f0: 460, f1: 180, dur: 0.3, gain: 0.07 * v, lowpass: 1100 });
         this.noiseHit(t, { dur: 0.4, type: 'bandpass', f0: 650, f1: 280, q: 1.2, gain: 0.35 * v });
         break;
-      case 'impact': // missile hits rock
-        this.boom(t, 0.35, v);
+      case 'impact': // missile hits rock: a small, dull "thock" and a patter of grit, deliberately
+        // nothing like a kill (owner, 2026-11-30: tell an off-screen hit from a miss by ear)
+        this.tone(t, { type: 'sine', f0: 140, f1: 70, dur: 0.12, gain: 0.22 * v, attack: 0.002 });
+        this.noiseHit(t, { dur: 0.09, type: 'lowpass', f0: 600, f1: 180, gain: 0.3 * v, attack: 0.002, brown: true });
+        for (let i = 0; i < 3; i++) this.noiseHit(t + 0.05 + Math.random() * 0.15, { dur: 0.02, type: 'bandpass', f0: 900 + Math.random() * 600, f1: 600, q: 1.5, gain: 0.05 * v, attack: 0.001 });
         break;
       case 'turretDown':
         this.boom(t, 0.9, v);
@@ -358,8 +452,10 @@ export class Sound {
         break;
       case 'heliDown':
         this.boom(t, 1.3, 1);
+        this.tear(t, 1);
+        this.crackle(t, 1);
         this.boom(t + 0.16, 0.6, 0.8);
-        this.debris(t + 0.1, 8, 1);
+        this.debris(t + 0.1, 7, 1);
         break;
       case 'orbLost': {
         // crystal glass breaking: a sharp crack, a brief crunch, then a scatter of tiny high
@@ -415,7 +511,7 @@ export class Sound {
 
   private tone(
     t: number,
-    o: { type: OscillatorType; f0: number; f1: number; dur: number; gain: number; attack?: number; lowpass?: number },
+    o: { type: OscillatorType; f0: number; f1: number; dur: number; gain: number; attack?: number; lowpass?: number; grit?: boolean; out?: AudioNode },
   ): void {
     const ctx = this.ctx!;
     const osc = ctx.createOscillator();
@@ -431,14 +527,14 @@ export class Sound {
       f.frequency.value = o.lowpass;
       node = node.connect(f);
     }
-    node.connect(this.sfxIn);
+    node.connect(o.out ?? (o.grit ? this.gritIn : this.sfxIn));
     osc.start(t);
     osc.stop(t + o.dur + 0.1);
   }
 
   private noiseHit(
     t: number,
-    o: { dur: number; type: BiquadFilterType; f0: number; f1: number; q?: number; gain: number; attack?: number; brown?: boolean },
+    o: { dur: number; type: BiquadFilterType; f0: number; f1: number; q?: number; gain: number; attack?: number; brown?: boolean; grit?: boolean; out?: AudioNode },
   ): void {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
@@ -452,9 +548,34 @@ export class Sound {
     f.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t + o.dur);
     const g = ctx.createGain();
     envelope(g.gain, t, o.attack ?? 0.004, o.dur, o.gain);
-    src.connect(f).connect(g).connect(this.sfxIn);
+    src.connect(f).connect(g).connect(o.out ?? (o.grit ? this.gritIn : this.sfxIn));
     src.start(t, Math.random() * 1.5);
     src.stop(t + o.dur + 0.1);
+  }
+
+  /**
+   * A one-shot flanger for a sound starting at t and lasting dur: dry plus a copy through a very short
+   * delay (with feedback) that sweeps up and back down, so notches swirl through the sound like a jet
+   * going past. Returns its input; it tears itself down once the sound is over.
+   */
+  private flanger(t: number, dur: number): GainNode {
+    const ctx = this.ctx!;
+    const input = ctx.createGain();
+    input.gain.value = 0.72; // dry + wet adds up: keep the overall level where it was
+    const delay = ctx.createDelay(0.02);
+    delay.delayTime.setValueAtTime(0.0006, t);
+    delay.delayTime.linearRampToValueAtTime(0.007, t + dur * 0.6);
+    delay.delayTime.linearRampToValueAtTime(0.0025, t + dur);
+    const fb = ctx.createGain();
+    fb.gain.value = 0.6;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.8;
+    input.connect(this.sfxIn);
+    input.connect(delay);
+    delay.connect(fb).connect(delay);
+    delay.connect(wet).connect(this.sfxIn);
+    setTimeout(() => [input, delay, fb, wet].forEach((n) => n.disconnect()), (t - ctx.currentTime + dur + 1) * 1000);
+    return input;
   }
 
   /** A struck-metal ring: noise through a very narrow band-pass. */
@@ -466,18 +587,76 @@ export class Sound {
    * Explosion, layered for weight: a short crack, a fiery body that darkens as it
    * decays, a long brown-noise rumble tail and a sub-bass drop. `size` ~0.3 (small) to 1.3 (huge).
    */
+  /**
+   * An explosion: fuel and metal, not a splash (owner, 2026-11-30: the old one's bright white-noise
+   * body read as a water balloon). A dark, punchy crack; a fireball "whumpf" of brown noise that
+   * swells in and darkens, distorted so it crunches; a growling low sawtooth through the same grit
+   * (the weight you hear on laptop speakers); a sub drop; a long rumble; and a few fire crackles.
+   */
   private boom(t: number, size: number, v: number): void {
-    this.noiseHit(t, { dur: 0.08, type: 'bandpass', f0: 2200, f1: 900, q: 0.8, gain: 0.45 * v * Math.min(1, size + 0.3) });
-    this.noiseHit(t, { dur: 0.4 + 1.0 * size, type: 'lowpass', f0: 600 + 2200 * Math.min(size, 1), f1: 140, gain: 0.85 * v, attack: 0.006 });
-    this.noiseHit(t, { dur: 0.7 + 1.6 * size, type: 'lowpass', f0: 450, f1: 55, gain: 0.8 * v * Math.min(1, size + 0.2), attack: 0.03, brown: true });
-    this.tone(t, { type: 'sine', f0: 95, f1: 30, dur: 0.5 + 0.6 * size, gain: 0.55 * v * Math.min(1, size + 0.1), attack: 0.004 });
+    const s1 = Math.min(1, size);
+    // crack: a crisp edge that's over almost at once (owner: the first all-dark version was a tad
+    // muffled), then darkening fast, with a punchy low knock underneath
+    this.noiseHit(t, { dur: 0.03, type: 'highpass', f0: 2600, f1: 1800, gain: 0.38 * v * Math.min(1, size + 0.3), attack: 0.0008 });
+    this.noiseHit(t, { dur: 0.06, type: 'bandpass', f0: 1700, f1: 450, q: 0.9, gain: 0.42 * v * Math.min(1, size + 0.3), attack: 0.001 });
+    this.tone(t, { type: 'square', f0: 150, f1: 55, dur: 0.12, gain: 0.16 * v * Math.min(1, size + 0.3), attack: 0.001, lowpass: 700, grit: true });
+    // fireball: brown noise swelling in, closing down from a dull roar to a low smoulder, crunched
+    this.noiseHit(t, { dur: 0.45 + 0.9 * size, type: 'lowpass', f0: 500 + 700 * s1, f1: 120, gain: 0.95 * v, attack: 0.018, brown: true, grit: true });
+    // growl: the body you hear on small speakers
+    this.tone(t, { type: 'sawtooth', f0: 105, f1: 36, dur: 0.35 + 0.7 * size, gain: 0.22 * v * Math.min(1, size + 0.2), attack: 0.006, lowpass: 480, grit: true });
+    // long rumble and sub drop
+    this.noiseHit(t, { dur: 0.8 + 1.8 * size, type: 'lowpass', f0: 380, f1: 45, gain: 0.85 * v * Math.min(1, size + 0.2), attack: 0.04, brown: true });
+    this.tone(t, { type: 'sine', f0: 85, f1: 28, dur: 0.5 + 0.7 * size, gain: 0.55 * v * Math.min(1, size + 0.1), attack: 0.004 });
+    // burning fuel: a few low crackles scattered through the fireball (big blasts only)
+    const crackles = Math.round(6 * Math.max(0, size - 0.3));
+    for (let i = 0; i < crackles; i++) {
+      const at = t + 0.08 + Math.random() * (0.25 + 0.5 * size);
+      this.noiseHit(at, { dur: 0.03, type: 'bandpass', f0: 700 + Math.random() * 500, f1: 400, q: 2, gain: (0.1 + Math.random() * 0.08) * v, attack: 0.001 });
+    }
   }
 
-  /** Metal debris clattering down after a big explosion. */
+  /**
+   * Your burning wreck (your own crash only, owner's call 2026-11-30): fuel crackling and popping,
+   * dense right after the blast and thinning out over ~1.5 s. Each pop is a tiny, sharp burst of
+   * band-passed noise, mostly bright snaps with some lower, meatier pops among them.
+   */
+  private crackle(t: number, v: number): void {
+    for (let i = 0; i < 34; i++) {
+      const at = t + 0.12 + Math.pow(Math.random(), 1.8) * 1.5; // dense early, sparse late
+      const fade = 1 - (at - t) / 1.75;
+      const low = Math.random() < 0.3;
+      const f = low ? 500 + Math.random() * 500 : 1500 + Math.random() * 2200;
+      this.noiseHit(at, { dur: 0.008 + Math.random() * 0.02, type: 'bandpass', f0: f, f1: f * 0.8, q: 1.6, gain: (low ? 0.6 : 0.55) * (0.6 + Math.random() * 0.6) * fade * v, attack: 0.0005 });
+    }
+  }
+
+  /**
+   * Your own heli breaking up, on top of its explosion: brighter than an enemy's blast so it stands
+   * apart (owner, 2026-11-30). The canopy shattering (a sizzle of glass and sheet metal), a few high
+   * metal pangs, and a groaning shriek of the airframe tearing.
+   */
+  private tear(t: number, v: number): void {
+    this.noiseHit(t, { dur: 0.4, type: 'highpass', f0: 3000, f1: 1600, gain: 0.5 * v, attack: 0.002 });
+    this.noiseHit(t + 0.01, { dur: 0.22, type: 'bandpass', f0: 2600, f1: 1900, q: 1.5, gain: 0.4 * v, attack: 0.002 });
+    for (let i = 0; i < 4; i++) this.ring(t + 0.03 + Math.random() * 0.35, 1100 + Math.random() * 900, 0.3, 0.1 * v);
+    for (const [a, b] of [[420, 150], [447, 140]]) this.tone(t, { type: 'sawtooth', f0: a, f1: b, dur: 0.6, gain: 0.05 * v, attack: 0.015, lowpass: 2200, grit: true });
+    this.noiseHit(t, { dur: 0.5, type: 'bandpass', f0: 1100, f1: 450, q: 3, gain: 0.2 * v, attack: 0.015 });
+  }
+
+  /**
+   * Heavy metal debris crashing down after a big explosion: each piece lands with a dull thud and a
+   * low, short clang (two inharmonic partials, like struck plate). The old high pings (600-2000 Hz)
+   * sounded like drips.
+   */
   private debris(t: number, n: number, v: number): void {
     for (let i = 0; i < n; i++) {
-      const dt = 0.15 + Math.random() * 0.9;
-      this.ring(t + dt, 600 + Math.random() * 1400, 0.25 + Math.random() * 0.25, (0.08 + Math.random() * 0.08) * v);
+      const at = t + 0.2 + Math.random() * 0.9;
+      const f = 170 + Math.random() * 330;
+      const k = (0.7 + Math.random() * 0.6) * v;
+      this.tone(at, { type: 'sine', f0: 150, f1: 60, dur: 0.12, gain: 0.25 * k, attack: 0.002 });
+      this.noiseHit(at, { dur: 0.06, type: 'lowpass', f0: 900, f1: 300, gain: 0.18 * k, attack: 0.001 });
+      this.noiseHit(at, { dur: 0.3, type: 'bandpass', f0: f, f1: f * 0.98, q: 9, gain: 0.5 * k, attack: 0.002 });
+      this.noiseHit(at, { dur: 0.18, type: 'bandpass', f0: f * 2.76, f1: f * 2.7, q: 9, gain: 0.2 * k, attack: 0.002 });
     }
   }
 
@@ -536,8 +715,12 @@ export class Sound {
     this.body.frequency.setTargetAtTime(64 - spin * 2, t, smooth);
     this.rumbleGain.gain.setTargetAtTime(0.12 + spin * 0.68, t, smooth);
     this.rumbleFilter.frequency.setTargetAtTime(90 + spin * 70, t, smooth);
-    this.whine.frequency.setTargetAtTime(340 + spin * 230, t, smooth);
-    this.whineGain.gain.setTargetAtTime(0.008 + spin * 0.02, t, smooth);
+    // turbine whine: faint, rising with the rotor; at full thrust it swells and climbs into a
+    // turbine scream (owner loves it, 2026-11-30: "bump up the whine just when it reaches maximum thrust")
+    const top = Math.min(1, Math.max(0, (spin - 0.8) / 0.2));
+    const scream = top * top * (3 - 2 * top);
+    this.whine.frequency.setTargetAtTime(340 + spin * 230 + scream * 35, t, smooth);
+    this.whineGain.gain.setTargetAtTime(0.008 + spin * 0.02 + scream * 0.02, t, smooth); // owner: halfway (by ear, in dB) between the original and a 3x scream
   }
 }
 

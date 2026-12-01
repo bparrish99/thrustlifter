@@ -1,4 +1,5 @@
 import { Tutorial } from './tutorial';
+import type { Stars } from './progress';
 import { config } from './config';
 import { buildLevel, insidePoly, resetGates, segmentsNear, type Bowl, type Gate, type Level, type LevelData, type PadData, type Segment } from './level';
 import { add, closestPointSegment, deg, dist, distPointSegment, dot, len, scale, segmentIntersectionT, segmentsIntersect, sub, type Vec } from './math';
@@ -30,6 +31,11 @@ export interface FrameInput {
   flip: boolean; // edge
   pickup: boolean; // held: tether
   pickupPressed: boolean; // edge: release when carrying
+  /** Optional split controls (unbound by default): tether/refuel only, and shield only. Held, and pressed this frame. */
+  tether?: boolean;
+  tetherPressed?: boolean;
+  shield?: boolean;
+  shieldPressed?: boolean;
   /** Edge: fire was pressed this frame. One missile per press (holding it doesn't auto-fire). */
   firePressed: boolean;
   restart: boolean; // edge
@@ -66,7 +72,7 @@ export interface Turret {
 
 /** Things that happened this frame, for sound (and anything else that wants to react). */
 export type GameEvent =
-  | { type: 'tallyRescue' | 'tallyTime' | 'tallyFuel' | 'tallySurvival' | 'tallyDeath' | 'tallyDone' | 'gate' | 'board' | 'rescued' | 'tankEmpty' | 'enemyLaunch' | 'balloonPop' | 'missile' | 'shieldHit' | 'enemyShot' | 'tether' | 'release' | 'orbLost' | 'delivered' | 'parked' | 'complete' | 'turretDown' | 'heliDown' | 'impact' | 'liftoff' | 'land'; pos?: Vec; value?: number };
+  | { type: 'tallyRescue' | 'tallyTime' | 'tallyFuel' | 'tallySurvival' | 'tallyDeath' | 'tallyDone' | 'star' | 'gate' | 'board' | 'rescued' | 'tankEmpty' | 'enemyLaunch' | 'balloonPop' | 'missile' | 'shieldHit' | 'enemyShot' | 'tether' | 'release' | 'orbLost' | 'delivered' | 'parked' | 'complete' | 'turretDown' | 'heliDown' | 'impact' | 'liftoff' | 'land'; pos?: Vec; value?: number };
 
 export interface Survivor {
   pos: Vec; // feet
@@ -167,6 +173,11 @@ export interface Message {
 export type Phase = 'playing' | 'dead' | 'complete';
 /** Seconds to linger on the mission-complete results before the next level starts. */
 export const ADVANCE_DELAY = 3;
+/** The star stamps on the results, after the tally: when the first lands, and the beat between them. */
+export const STAR_FIRST = 0.35;
+export const STAR_GAP = 0.45;
+/** Time from the end of the tally until all three stars have landed (plus a beat). */
+export const STARS_TIME = STAR_FIRST + 2 * STAR_GAP + 0.3;
 export const POINTS = { turret: 100, balloon: 200, guard: 300, rescue: 500, perTenthUnderTarget: 10, perFuelTick: 25, survival: 2000, deathPenalty: 100 };
 /** LEDs on the fuel gauge (fuel bonus counts whole lit ticks). */
 export const FUEL_TICKS = 24;
@@ -247,6 +258,13 @@ export class Game {
   lastOrbLoss = '';
   completedAt: number | null = null;
   timeBonus = 0;
+  /**
+   * This run's stars, decided at mission complete (see progress.ts): [no deaths, beat the clock,
+   * all rescued]. main.ts saves them; the results stamp them in after the tally.
+   */
+  stars: Stars | null = null;
+  /** Which of this run's stars were earned for the first time (set by main.ts when it saves them). */
+  starsFresh: Stars = [false, false, false];
   /** Set when the results have been shown long enough; main.ts then loads the next level. */
   readyForNext = false;
   /** End-of-level bonus tally in progress (null until the level is complete). */
@@ -291,6 +309,12 @@ export class Game {
   shieldFlash = 0; // visual pulse when the shield absorbs a hit
   /** What the current Space press is doing. Decided when Space goes down, kept until it's released. */
   spaceMode: 'tether' | 'fuel' | 'shield' | 'release' | null = null;
+  /**
+   * Which button is in charge of spaceMode: the one-button control (tether/fuel/shield, decided on
+   * press), or the optional split ones. Whichever was pressed last wins; let it go and a split
+   * button still held takes over again.
+   */
+  spaceSrc: 'combined' | 'tether' | 'shield' | null = null;
   refueling = false;
   private orbLostTimer = 0;
   private strandedTime = 0;
@@ -403,9 +427,12 @@ export class Game {
     this.orbLostTimer = 0;
     this.settleTime = 0;
     this.spaceMode = null;
+    this.spaceSrc = null;
     this.completedAt = null;
     this.timeBonus = 0;
     this.tally = null;
+    this.stars = null;
+    this.starsFresh = [false, false, false];
     this.bonusTime = this.level.data.targetTime ?? 0;
     this.launched = false;
     this.fuelBonus = 0;
@@ -483,13 +510,31 @@ export class Game {
       return;
     }
     // mission complete: the heli is parked on the pad while the bonuses count; controls are dead
-    if (this.phase === 'complete') input = { ...input, tiltAxis: 0, rotor: 0, dive: 0, fire: false, firePressed: false, flip: false, pickup: false, pickupPressed: false };
+    if (this.phase === 'complete') input = { ...input, tiltAxis: 0, rotor: 0, dive: 0, fire: false, firePressed: false, flip: false, pickup: false, pickupPressed: false, tether: false, tetherPressed: false, shield: false, shieldPressed: false };
     if (input.flip && this.alive) this.heli.facing = this.heli.facing === 1 ? -1 : 1;
     if (input.firePressed && this.alive) this.firePending = true;
-    if (input.pickupPressed && this.alive && this.orb.attached) {
-      this.release();
-      this.spaceMode = 'release'; // this press is spent on the release; no re-grab, no shield
+    // who's in charge of Space: the last button pressed (the one-button control or a split one)
+    const held = { combined: input.pickup, tether: !!input.tether, shield: !!input.shield };
+    for (const [src, pressed] of [['combined', input.pickupPressed], ['tether', !!input.tetherPressed], ['shield', !!input.shieldPressed]] as const) {
+      if (!pressed) continue;
+      this.spaceSrc = src;
+      this.spaceMode = null;
+      if (src !== 'shield' && this.alive && this.orb.attached) {
+        this.release();
+        this.spaceMode = 'release'; // this press is spent on the release; no re-grab, no shield
+      }
     }
+    if (!this.spaceSrc || !held[this.spaceSrc]) {
+      // let go: another button still held takes over (re-deciding what it does), else nothing.
+      // (Also picks up a button held without a fresh press, e.g. through a respawn.)
+      const next = held.combined ? 'combined' : held.tether ? 'tether' : held.shield ? 'shield' : null;
+      if (next !== this.spaceSrc) {
+        this.spaceSrc = next;
+        this.spaceMode = null;
+      }
+    }
+    // from here on, "pickup" means any of them is held (what it does is spaceMode's business)
+    input = { ...input, pickup: held.combined || held.tether || held.shield };
 
     // The frame's time in equal substeps of at most STEP (1/240 s). It used to be whole STEPs with the
     // remainder carried over, which is perfectly even at 60/120 Hz but on a 144 Hz screen gives
@@ -526,8 +571,13 @@ export class Game {
       this.refueling = false;
       // Space does ONE thing per press, decided when it goes down: tether (orb in reach) beats
       // fuel (tank in reach) beats shield. It never switches until Space is released.
-      if (!input.pickup) this.spaceMode = null;
-      else if (this.spaceMode === null) this.spaceMode = orb.attached ? 'release' : this.orbInReach() ? 'tether' : this.tankInReach() ? 'fuel' : 'shield';
+      // The optional split buttons: "shield only" always shields; "tether · refuel only" never
+      // shields, and keeps looking for the orb or a tank in reach while you hold it.
+      if (!this.spaceSrc) this.spaceMode = null;
+      else if (this.spaceSrc === 'shield') this.spaceMode = 'shield';
+      else if (this.spaceSrc === 'tether') {
+        if (this.spaceMode !== 'release') this.spaceMode = this.spaceMode === 'tether' && (this.beam || orb.attached) ? 'tether' : this.orbInReach() ? 'tether' : this.tankInReach() ? 'fuel' : 'tether';
+      } else if (this.spaceMode === null) this.spaceMode = orb.attached ? 'release' : this.orbInReach() ? 'tether' : this.tankInReach() ? 'fuel' : 'shield';
       const tank = this.spaceMode === 'fuel' && !orb.attached ? this.tankInReach() : null;
       this.shield = this.spaceMode === 'shield' && this.fuel > 0 && !orb.attached;
       // landed with an empty tank and nothing to suck from: stranded after a moment
@@ -881,6 +931,8 @@ export class Game {
     this.timeBonus = tenthsUnder * POINTS.perTenthUnderTarget;
     const ticks = Math.floor((Math.max(0, this.fuel) / this.cfg.fuelMax) * FUEL_TICKS + 1e-6);
     this.fuelBonus = ticks * POINTS.perFuelTick;
+    const hostages = this.survivors.length;
+    this.stars = [this.deaths === 0, tenthsUnder > 0, rescues >= hostages];
     this.tally = { stage: 'intro', t: 0, rescues, rescuesTotal: rescues, tenths: tenthsUnder, tenthsTotal: tenthsUnder, ticks, ticksTotal: ticks, acc: 0, sound: 0, survival: this.deaths === 0, survivalPaid: false, deaths: this.deaths, deathsTotal: this.deaths };
     this.bonusTime = tenthsUnder / 10;
     this.fuel = (ticks / FUEL_TICKS) * this.cfg.fuelMax;
@@ -901,9 +953,15 @@ export class Game {
     const t = this.tally;
     if (!t) return;
     if (t.stage === 'done') {
-      // after a pause on the results, move on to the next level automatically
+      // the stars stamp in one by one (only the earned ones make a sound), then after a pause on
+      // the results, move on to the next level automatically
+      const before = t.t;
       t.t += dt;
-      if (t.t > ADVANCE_DELAY && this.hasNextLevel) this.readyForNext = true;
+      for (let i = 0; i < 3; i++) {
+        const at = STAR_FIRST + i * STAR_GAP;
+        if (before < at && t.t >= at && this.stars?.[i]) this.events.push({ type: 'star', value: this.stars.slice(0, i + 1).filter(Boolean).length });
+      }
+      if (t.t > STARS_TIME + ADVANCE_DELAY && this.hasNextLevel) this.readyForNext = true;
       return;
     }
     t.t += dt;

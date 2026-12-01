@@ -2,7 +2,7 @@ import rockSaltUrl from './assets/fonts/RockSalt-Regular.ttf?url';
 import { config } from './config';
 import { minimapBounds, type MapBounds } from './minimap';
 import { stepCamera } from './camera';
-import { BALLOON_R, COLORS, CRADLE_COLOR, FUEL_TICKS, POINTS, SHIELD_RADIUS, balloonGun, TANK_H, TANK_W, TURRET_BARREL, TURRET_RADIUS, toWorldPoint, turretCentre, type Game } from './game';
+import { BALLOON_R, COLORS, CRADLE_COLOR, FUEL_TICKS, POINTS, SHIELD_RADIUS, STAR_FIRST, STAR_GAP, balloonGun, TANK_H, TANK_W, TURRET_BARREL, TURRET_RADIUS, toWorldPoint, turretCentre, type Game } from './game';
 import type { Bowl, Level } from './level';
 import { clamp, lerp, type Vec } from './math';
 
@@ -10,7 +10,7 @@ import { clamp, lerp, type Vec } from './math';
 const SURVIVAL_COLOR = '#7fe8ff';
 /** DEATHS line on the mission-complete tally. */
 const DEATHS_COLOR = '#ff6a6a';
-import { ANCHOR, BODY, MAST, NOSE, ROTOR_R, ROTOR_Y, SKID, SKID_TOE, SKID_Y, STRUTS, TAIL_ROTOR_HUB, TAIL_ROTOR_R, toWorld } from './physics';
+import { ANCHOR, BODY, MAST, NOSE, ROTOR_R, ROTOR_Y, SKID, SKID_TOE, STRUTS, TAIL_ROTOR_HUB, TAIL_ROTOR_R, toWorld } from './physics';
 
 const P = (x: number, y: number): Vec => ({ x, y });
 /** Decorative helicopter detail (local space, facing right). Collision shapes are in physics.ts. */
@@ -68,6 +68,14 @@ const C = {
 };
 
 const FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+/**
+ * The score and status boxes use the logo's squared tech face, Oxanium (owner, 2026-11-30: "a little
+ * more tech"; bundled, loaded by logo.ts; a monospaced 80s terminal face, VT323, was tried the same
+ * night and reverted). Its digits vary in width, so readouts lay digits out in fixed-width slots (see
+ * readout()) and the boxes never wobble as numbers change.
+ */
+const HUD_FONT = 'Oxanium, ' + FONT;
+const hudFontReady = () => typeof document !== 'undefined' && !!document.fonts?.check('700 20px Oxanium');
 /** Scratchy hand-writing for easter-egg notes in the sky (Rock Salt, Apache 2.0, bundled). Drawn only once loaded. */
 const HAND = '"Rock Salt", cursive';
 let handReady = false;
@@ -748,14 +756,7 @@ export class Renderer {
         rod.lineTo(pos.x, pos.y);
         glow(ctx, rod, C.rod, 1.6, 0.8 * config.glow);
       } else if (game.beam) {
-        ctx.save();
-        ctx.setLineDash([4, 6]);
-        ctx.lineDashOffset = -this.clock * 60;
-        const beam = new Path2D();
-        beam.moveTo(a.x, a.y);
-        beam.lineTo(pos.x, pos.y);
-        glow(ctx, beam, COLORS.orb, 1.4, (0.6 + 0.4 * Math.random()) * config.glow);
-        ctx.restore();
+        this.drawTractorBeam(a, pos, game.beamProgress, r);
       }
     }
 
@@ -1084,52 +1085,159 @@ export class Renderer {
       ctx.fill();
       ctx.restore();
     }
-    text(ctx, 'F', x0 + w + 13, y0 + 8, 14, '#50ff78', 'center', 0.85);
-    text(ctx, 'E', x0 + w + 13, y0 + h - 8, 14, '#ff6a6a', 'center', 0.85);
+    text(ctx, 'F', x0 + w + 13, y0 + 8, 14, '#50ff78', 'center', 0.85, HUD_FONT);
+    text(ctx, 'E', x0 + w + 13, y0 + h - 8, 14, '#ff6a6a', 'center', 0.85, HUD_FONT);
   }
 
   /** The end-of-level bonus tally, big in the middle of the screen: rescues (if any), time, fuel, survival, then the death penalty. */
   private drawTally(game: Game, y: number): void {
     const t = game.tally!;
+    // in the score/status boxes' tech face (owner, 2026-11-30)
+    const htext = (str: string, x: number, yy: number, size: number, color: string, align: CanvasTextAlign, alpha = 1): void => text(this.ctx, str, x, yy, size, color, align, alpha, HUD_FONT);
     const pulse = 1 + 0.06 * Math.sin(this.clock * 30);
     let row = y + 40;
     // rescue bonus line: a hostage per rescue, each lighting up (with a pop) as it's paid
     if (t.rescuesTotal > 0) {
       const on = t.stage === 'rescue' || (t.stage === 'intro' && t.rescues > 0);
       const paid = t.rescuesTotal - t.rescues;
-      text(this.ctx, 'RESCUE BONUS', this.w / 2 - 30, row, 30, COLORS.survivor, 'right', on ? 1 : 0.45);
+      htext('RESCUE BONUS', this.w / 2 - 30, row, 30, COLORS.survivor, 'right', on ? 1 : 0.45);
       for (let i = 0; i < t.rescuesTotal; i++) {
         const lit = i < paid;
         const justPaid = lit && i === paid - 1 && t.stage === 'rescue' ? Math.max(0, 1 - t.t / 0.35) : 0;
         this.drawHostageIcon(this.w / 2 + 44 + i * 40, row + 22, 2.1 * (1 + justPaid * 0.35), lit ? 1 : 0.3);
       }
       const after = this.w / 2 + 44 + t.rescuesTotal * 40;
-      text(this.ctx, `${paid} × ${POINTS.rescue}`, after, row, 52 * (on && t.t < 0.25 && paid > 0 ? pulse : 1), paid > 0 ? COLORS.survivor : 'rgba(157,255,157,0.45)', 'left', on ? 1 : 0.6);
+      htext(`${paid} × ${POINTS.rescue}`, after, row, 52 * (on && t.t < 0.25 && paid > 0 ? pulse : 1), paid > 0 ? COLORS.survivor : 'rgba(157,255,157,0.45)', 'left', on ? 1 : 0.6);
       row += 70;
     }
     // time bonus line
     const timeOn = t.stage === 'time' || t.stage === 'pause' || (t.stage === 'intro' && t.rescuesTotal === 0);
     const tt = game.bonusTime;
     const clock = `${Math.floor(tt / 60)}:${(tt % 60).toFixed(1).padStart(4, '0')}`;
-    text(this.ctx, 'TIME BONUS', this.w / 2 - 30, row, 30, C.hud, 'right', timeOn ? 1 : 0.45);
-    text(this.ctx, clock, this.w / 2 + 30, row, 52 * (t.stage === 'time' ? pulse : 1), t.tenths > 0 ? '#3dff8a' : 'rgba(61,255,138,0.45)', 'left');
+    htext('TIME BONUS', this.w / 2 - 30, row, 30, C.hud, 'right', timeOn ? 1 : 0.45);
+    htext(clock, this.w / 2 + 30, row, 52 * (t.stage === 'time' ? pulse : 1), t.tenths > 0 ? '#3dff8a' : 'rgba(61,255,138,0.45)', 'left');
     row += 70;
     // fuel bonus line
     const fuelOn = t.stage === 'fuel';
-    text(this.ctx, 'FUEL BONUS', this.w / 2 - 30, row, 30, C.fuelPad, 'right', fuelOn ? 1 : 0.45);
-    text(this.ctx, `${t.ticks} × ${POINTS.perFuelTick}`, this.w / 2 + 30, row, 52 * (fuelOn ? pulse : 1), t.ticks > 0 ? C.fuelPad : 'rgba(255,225,77,0.45)', 'left');
+    htext('FUEL BONUS', this.w / 2 - 30, row, 30, C.fuelPad, 'right', fuelOn ? 1 : 0.45);
+    htext(`${t.ticks} × ${POINTS.perFuelTick}`, this.w / 2 + 30, row, 52 * (fuelOn ? pulse : 1), t.ticks > 0 ? C.fuelPad : 'rgba(255,225,77,0.45)', 'left');
     row += 70;
     // survival bonus line (no deaths this level): always shown, so you learn it exists; 0 if you died
     const survOn = t.stage === 'survival';
     const stamp = survOn && t.survivalPaid ? Math.max(0, 1 - t.t / 0.4) : 0; // pops big as it's paid
-    text(this.ctx, 'SURVIVAL BONUS', this.w / 2 - 30, row, 30, SURVIVAL_COLOR, 'right', survOn ? 1 : 0.45);
-    text(this.ctx, t.survival ? `${POINTS.survival}` : '0', this.w / 2 + 30, row, 52 * (1 + stamp * 0.4) * (survOn && !t.survivalPaid ? pulse : 1), t.survival ? SURVIVAL_COLOR : 'rgba(127,232,255,0.45)', 'left', t.survival ? 1 : 0.6);
+    htext('SURVIVAL BONUS', this.w / 2 - 30, row, 30, SURVIVAL_COLOR, 'right', survOn ? 1 : 0.45);
+    htext(t.survival ? `${POINTS.survival}` : '0', this.w / 2 + 30, row, 52 * (1 + stamp * 0.4) * (survOn && !t.survivalPaid ? pulse : 1), t.survival ? SURVIVAL_COLOR : 'rgba(127,232,255,0.45)', 'left', t.survival ? 1 : 0.6);
     row += 70;
     // deaths on this level, charged last (100 each), counting down like the fuel line
     const penOn = t.stage === 'penalty';
     const deaths = t.deaths;
-    text(this.ctx, 'DEATHS', this.w / 2 - 30, row, 30, DEATHS_COLOR, 'right', penOn ? 1 : 0.85);
-    text(this.ctx, `${deaths} × −${POINTS.deathPenalty}`, this.w / 2 + 30, row, 52 * (penOn ? pulse : 1), deaths > 0 ? DEATHS_COLOR : 'rgba(255,106,106,0.45)', 'left', deaths > 0 ? 1 : 0.6);
+    htext('DEATHS', this.w / 2 - 30, row, 30, DEATHS_COLOR, 'right', penOn ? 1 : 0.85);
+    htext(`${deaths} × −${POINTS.deathPenalty}`, this.w / 2 + 30, row, 52 * (penOn ? pulse : 1), deaths > 0 ? DEATHS_COLOR : 'rgba(255,106,106,0.45)', 'left', deaths > 0 ? 1 : 0.6);
+  }
+
+  /**
+   * The run's three stars on the results, after the tally: no deaths, beat the clock, all rescued,
+   * each with a little icon under it (heli, clock, hostage) instead of words. Empty slots show from
+   * the start; each star stamps in on its beat (gold, punching down from big), and one earned for
+   * the first time bursts with rays. Missed stars stay as dim outlines.
+   */
+  private drawResultStars(game: Game, y: number): void {
+    const ctx = this.ctx;
+    const t = game.tally!.t;
+    const stars = game.stars!;
+    const gap = Math.min(170, this.w * 0.22);
+    const r = 46;
+    for (let i = 0; i < 3; i++) {
+      const x = this.w / 2 + (i - 1) * gap;
+      const since = t - (STAR_FIRST + i * STAR_GAP);
+      const landed = since >= 0;
+      const earned = stars[i] && landed;
+      // the empty slot
+      const slot = starPath(x, y, r);
+      ctx.save();
+      ctx.fillStyle = 'rgba(8,6,24,0.75)';
+      ctx.fill(slot);
+      ctx.restore();
+      glow(ctx, slot, earned ? 'rgba(255,210,63,0.4)' : 'rgba(207,233,255,0.35)', 1.6, (earned ? 0.4 : 0.5) * config.glow);
+      if (earned) {
+        const k = since < 0.18 ? 1 + 0.9 * Math.pow(1 - since / 0.18, 2) : 1; // punches down from big
+        const star = starPath(x, y, r * k);
+        if (game.starsFresh[i]) {
+          // first time ever: a burst of rays and an expanding ring
+          const b = clamp(since / 0.7, 0, 1);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = '#ffd23f';
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = (1 - b) * 0.9;
+          ctx.lineWidth = 3;
+          for (let a = 0; a < 10; a++) {
+            const ang = (a / 10) * Math.PI * 2 + 0.31;
+            const r0 = r * (1.1 + b * 0.6);
+            const r1 = r * (1.4 + b * 1.3);
+            ctx.beginPath();
+            ctx.moveTo(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0);
+            ctx.lineTo(x + Math.cos(ang) * r1, y + Math.sin(ang) * r1);
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.arc(x, y, r * (1 + b * 1.6), 0, Math.PI * 2);
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+          // and a slow shimmer for the rest of the results
+          const sh = 0.5 + 0.5 * Math.sin(this.clock * 5 + i);
+          glow(ctx, starPath(x, y, r * 1.12), 'rgba(255,240,180,0.6)', 1.2, 0.3 + 0.3 * sh);
+        }
+        ctx.save();
+        const g = ctx.createLinearGradient(x, y - r * k, x, y + r * k);
+        g.addColorStop(0, '#fff3a8');
+        g.addColorStop(0.5, '#ffd23f');
+        g.addColorStop(1, '#e08a10');
+        ctx.fillStyle = g;
+        ctx.shadowColor = 'rgba(255,190,40,0.85)';
+        ctx.shadowBlur = 24;
+        ctx.fill(star);
+        ctx.restore();
+        glow(ctx, star, '#ffe27a', 1.6, config.glow);
+      }
+      // what this star is for, as a picture
+      const iy = y + r + 34;
+      const a = earned ? 1 : 0.45;
+      if (i === 0) this.drawHeliIcon(x, iy, a);
+      else if (i === 1) this.drawClockIcon(x, iy, earned ? '#3dff8a' : 'rgba(207,233,255,0.8)', a);
+      else this.drawHostageIcon(x, iy + 14, 2.4, a);
+    }
+  }
+
+  /** A small player heli, rotor still, for the no-deaths star. */
+  private drawHeliIcon(x: number, y: number, alpha: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.scale(0.95, 0.95);
+    this.drawHeliShape({ pos: { x: 0, y: 0 }, tilt: 0, facing: 1, spin: 0, rotorPhase: 0.6 }, HELI_PLAYER);
+    ctx.restore();
+  }
+
+  /** A small stopwatch, for the beat-the-clock star. */
+  private drawClockIcon(x: number, y: number, color: string, alpha: number): void {
+    const ctx = this.ctx;
+    const p = new Path2D();
+    p.arc(x, y + 2, 15, 0, Math.PI * 2);
+    p.moveTo(x, y + 2);
+    p.lineTo(x, y - 8);
+    p.moveTo(x, y + 2);
+    p.lineTo(x + 7, y + 6);
+    p.moveTo(x - 4, y - 17);
+    p.lineTo(x + 4, y - 17);
+    p.moveTo(x, y - 17);
+    p.lineTo(x, y - 13);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    glow(ctx, p, color, 2, config.glow);
+    ctx.restore();
   }
 
   /** A little hostage (the same figure as in the level, standing, arms down) for the carried count. */
@@ -1174,7 +1282,98 @@ export class Renderer {
     }
   }
 
-  /** Fuel tanks: a squat canister with a fill gauge; a beam while you're sucking one dry. */
+  /**
+   * The tether beam while it pulls (owner, 2026-11-30: the old dashed line "just ain't doin' it"): a
+   * tractor beam from the heli's hook to the orb. A narrow cone of soft magenta light widening a little
+   * toward the orb, two energy strands twisting round it, rungs of light travelling up it toward the
+   * heli (it pulls), and a bright, shining blue core. It builds as the orb nears lock-on (progress 0..1): brighter, wider,
+   * strands twisting faster.
+   */
+  private drawTractorBeam(a: Vec, b: Vec, progress: number, orbR: number): void {
+    const ctx = this.ctx;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy; // perpendicular
+    const ny = ux;
+    const k = 0.45 + 0.55 * progress; // builds toward lock-on
+    const gk = config.glow;
+    const at = (t: number, off: number) => ({ x: a.x + dx * t + nx * off, y: a.y + dy * t + ny * off });
+    const halfW = (t: number) => 2 + t * (orbR * 0.7 + 2) * (0.8 + 0.3 * k); // narrow at the hook, a little wider over the orb (owner: narrower)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // the cone of light
+    const p0 = at(0, -halfW(0));
+    const p1 = at(0, halfW(0));
+    const p2 = at(1, halfW(1));
+    const p3 = at(1, -halfW(1));
+    const cone = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+    cone.addColorStop(0, `rgba(255,120,245,${0.08 * k})`);
+    cone.addColorStop(1, `rgba(255,61,242,${0.24 * k})`);
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.lineTo(p3.x, p3.y);
+    ctx.closePath();
+    ctx.fill();
+    // rungs of light travelling up toward the heli
+    const rungs = 5;
+    for (let i = 0; i < rungs; i++) {
+      const t = 1 - ((this.clock * (0.9 + 0.9 * k) + i / rungs) % 1);
+      const w = halfW(t) * 0.9;
+      const q0 = at(t, -w);
+      const q1 = at(t, w);
+      ctx.strokeStyle = `rgba(255,170,250,${(0.55 * Math.sin(Math.PI * t)) * k})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(q0.x, q0.y);
+      ctx.lineTo(q1.x, q1.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // two strands twisting round the beam, flowing toward the heli
+    const steps = Math.max(12, Math.min(48, Math.round(len / 6)));
+    const twists = len / 38;
+    const speed = 7 + 9 * k;
+    for (let sIdx = 0; sIdx < 2; sIdx++) {
+      const strand = new Path2D();
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const ph = t * twists * Math.PI * 2 + this.clock * speed + sIdx * Math.PI;
+        const p = at(t, Math.sin(ph) * halfW(t) * 0.75);
+        if (i === 0) strand.moveTo(p.x, p.y);
+        else strand.lineTo(p.x, p.y);
+      }
+      glow(ctx, strand, COLORS.orb, 1.1, (0.45 + 0.4 * k) * gk);
+    }
+    // a bright, shining blue core (owner, 2026-11-30): a wide soft blue haze, a blue glow line, and a
+    // near-white hot centre, flickering a touch
+    const core = new Path2D();
+    core.moveTo(a.x, a.y);
+    core.lineTo(b.x, b.y);
+    const flick = 0.85 + 0.15 * Math.random();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(60,140,255,${0.32 * k * flick})`;
+    ctx.lineWidth = 11;
+    ctx.stroke(core);
+    ctx.restore();
+    glow(ctx, core, '#3d9bff', 2.1, (0.75 + 0.45 * k) * flick * gk);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(210,232,255,${0.8 * flick})`;
+    ctx.lineWidth = 1.3;
+    ctx.stroke(core);
+    ctx.restore();
+  }
+
+  /** Fuel tanks: a squat canister with a fill gauge. */
   private drawFuelTanks(game: Game): void {
     const ctx = this.ctx;
     for (const t of game.fuelTanks) {
@@ -1217,18 +1416,8 @@ export class Renderer {
       trim.quadraticCurveTo(dx - 6, dy, dx, dy - 8);
       glow(ctx, trim, C.fuelPad, 1.5, config.glow);
     }
-    if (game.fueling && game.alive) {
-      const t = game.fueling;
-      const a = toWorld(game.heli.pos, game.heli.tilt, game.facingVis, { x: 0, y: SKID_Y });
-      ctx.save();
-      ctx.setLineDash([5, 6]);
-      ctx.lineDashOffset = this.clock * 80; // dashes run upward, toward the heli
-      const beam = new Path2D();
-      beam.moveTo(t.pos.x, t.pos.y - TANK_H - 4);
-      beam.lineTo(a.x, a.y);
-      glow(ctx, beam, C.fuelPad, 1.4, (0.6 + 0.3 * Math.random()) * config.glow);
-      ctx.restore();
-    }
+    // (no beam while refuelling: the dotted line from tank to heli was removed, owner's call
+    // 2026-11-30; the tank's level dropping, the gauge sweep and the blips show it)
   }
 
   /** Hostages: small solid figures (not stick men). Wave when you're near, run when called, scurry off the pad when home. */
@@ -1242,24 +1431,42 @@ export class Renderer {
     for (const d of game.disembarking) if (d.t > 0) drawPerson(ctx, d.pos.x, d.pos.y, 1, 'run', -1, d.t, Math.max(0, 1 - d.t / 2.5));
   }
 
+  /**
+   * The shield: a bubble that pulses slowly from green to pink (owner, 2026-11-30: "a pulsing greenish-blue
+   * effect", then "lean a little more green/pink"; it used to be a steady cyan with a fast flicker). It swells a little on each
+   * beat, its inner glow breathes, and a soft ripple rolls outward from it every pulse. A hit flashes it.
+   */
   private drawShield(game: Game): void {
     const ctx = this.ctx;
     const p = game.heli.pos;
-    const r = SHIELD_RADIUS + Math.sin(this.clock * 23) * 1.2;
     const flash = game.shieldFlash;
+    const beat = 0.5 + 0.5 * Math.sin(this.clock * 2 * Math.PI * 1.6); // ~1.6 pulses a second
+    const r = SHIELD_RADIUS + beat * 2.5 + Math.sin(this.clock * 23) * 0.6;
+    // colour swings from green to pink with the pulse, through blue and violet (by hue, so it stays vivid
+    // instead of greying out halfway); owner asked for it to lean green/pink
+    const hue = 145 + 175 * beat;
+    const col = (a: number) => `hsla(${hue.toFixed(0)},100%,64%,${a})`;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const g = ctx.createRadialGradient(p.x, p.y, r * 0.55, p.x, p.y, r);
-    g.addColorStop(0, 'rgba(127,252,255,0)');
-    g.addColorStop(1, `rgba(127,252,255,${0.12 + flash * 0.35})`);
+    const g = ctx.createRadialGradient(p.x, p.y, r * 0.35, p.x, p.y, r);
+    g.addColorStop(0, col(0));
+    g.addColorStop(0.7, col(0.05 + beat * 0.07));
+    g.addColorStop(1, col(0.16 + beat * 0.14 + flash * 0.35));
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
+    // ripple: a faint ring rolling outward and fading, once per pulse
+    const ph = (this.clock * 1.6) % 1;
+    ctx.strokeStyle = col((1 - ph) * 0.35);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + ph * 22, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
     const ring = new Path2D();
     ring.arc(p.x, p.y, r, 0, Math.PI * 2);
-    glow(ctx, ring, C.shield, 1.4 + flash * 1.5, (0.55 + 0.25 * Math.sin(this.clock * 31) + flash) * config.glow);
+    glow(ctx, ring, col(1), 1.4 + beat * 0.6 + flash * 1.5, (0.5 + 0.35 * beat + flash) * config.glow);
     // a few rotating arc segments for a force-field shimmer
     const arcs = new Path2D();
     for (let i = 0; i < 3; i++) {
@@ -1267,7 +1474,7 @@ export class Renderer {
       arcs.moveTo(p.x + Math.cos(a0) * (r - 5), p.y + Math.sin(a0) * (r - 5));
       arcs.arc(p.x, p.y, r - 5, a0, a0 + 0.7);
     }
-    glow(ctx, arcs, '#ffffff', 1, (0.35 + flash) * config.glow);
+    glow(ctx, arcs, '#e8fff8', 1, (0.25 + 0.2 * beat + flash) * config.glow);
   }
 
   private drawShards(game: Game): void {
@@ -1405,9 +1612,10 @@ export class Renderer {
         p.closePath();
         return p;
       });
-      c.fillStyle = 'rgba(20,40,90,0.95)';
+      // green monochrome monitor (owner, 2026-11-30): dim phosphor rock, bright phosphor outline
+      c.fillStyle = 'rgba(18,64,28,0.95)';
       for (const p of paths) c.fill(p);
-      c.strokeStyle = C.terrain;
+      c.strokeStyle = phos(1);
       c.globalAlpha = 0.8;
       c.lineWidth = 1.4 / k;
       c.lineJoin = 'round';
@@ -1416,28 +1624,33 @@ export class Renderer {
     }
     const { w, h, bounds } = cache;
     const k = w / (bounds.x1 - bounds.x0);
-    const x0 = this.w - w - 30;
-    const y0 = this.h - h - 26;
+    // top-centre, between the score and time boxes (owner, 2026-11-30: bottom-right it hid things on the ground)
+    const x0 = (this.w - w) / 2;
+    const y0 = 24;
     const toMap = (p: Vec) => ({ x: x0 + (p.x - bounds.x0) * k, y: y0 + clamp(p.y - bounds.y0, 0, bounds.y1 - bounds.y0) * k });
 
+    // A green monochrome monitor (owner's call, 2026-11-30): everything in shades of phosphor green,
+    // told apart by brightness and shape (the orb is a hollow ring, you're the solid blinking dot),
+    // with scanlines, rounded screen corners, a dark vignette and a faint flicker.
+    const flick = 0.93 + 0.07 * Math.sin(this.clock * 53) * Math.sin(this.clock * 7.3);
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = 'rgba(2,1,9,0.72)';
-    ctx.fillRect(x0 - 6, y0 - 6, w + 12, h + 12);
-    ctx.drawImage(cache.img, x0, y0, w, h);
-    ctx.beginPath();
-    ctx.rect(x0, y0, w, h);
+    roundRect(ctx, x0 - 6, y0 - 6, w + 12, h + 12, 8);
+    ctx.fillStyle = 'rgba(1,10,3,0.88)';
+    ctx.fill();
     ctx.clip();
+    ctx.globalAlpha = flick;
+    ctx.drawImage(cache.img, x0, y0, w, h);
 
     // what's on screen
     const tl = toMap(this.screenToWorld(0, 0));
     const br = toMap(this.screenToWorld(this.w, this.h));
-    ctx.strokeStyle = 'rgba(159,232,255,0.35)';
+    ctx.strokeStyle = phos(0.4);
     ctx.lineWidth = 1;
     ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 
     // closed gates
-    ctx.strokeStyle = C.gate;
+    ctx.strokeStyle = phos(0.75);
     ctx.lineWidth = 2;
     for (const g of level.gates) {
       if (g.fade > 0.5) continue;
@@ -1450,37 +1663,70 @@ export class Renderer {
       ctx.stroke();
     }
 
-    const pip = (p: Vec, color: string, r: number, square = false) => {
+    ctx.shadowColor = phos(0.9);
+    ctx.shadowBlur = 6;
+    const pip = (p: Vec, a: number, r: number, shape: 'dot' | 'square' | 'ring' = 'dot') => {
       const m = toMap(p);
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 6;
-      if (square) ctx.fillRect(m.x - r, m.y - r, r * 2, r * 2);
-      else {
+      if (shape === 'square') {
+        ctx.fillStyle = phos(a);
+        ctx.fillRect(m.x - r, m.y - r, r * 2, r * 2);
+      } else if (shape === 'ring') {
+        ctx.strokeStyle = phos(a);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = phos(a);
         ctx.beginPath();
         ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
         ctx.fill();
       }
     };
-    const bar = (x: number, y: number, wd: number, color: string) => {
-      const a = toMap({ x, y });
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 6;
-      ctx.fillRect(a.x, a.y - 3, Math.max(4, wd * k), 3);
+    const bar = (x: number, y: number, wd: number, a: number) => {
+      const p = toMap({ x, y });
+      ctx.fillStyle = phos(a);
+      ctx.fillRect(p.x, p.y - 3, Math.max(4, wd * k), 3);
     };
-    for (const p of level.data.pads) bar(p.x, p.y, p.w, p.kind === 'start' ? C.startPad : C.padSafe);
-    bar(level.bowl.cx - level.bowl.halfW, level.bowl.rimY + 20, level.bowl.halfW * 2, C.bowl);
-    for (const c of level.cradles) bar(c.cx - c.halfW, c.rimY + 20, c.halfW * 2, CRADLE_COLOR);
+    // brightness ranks what matters: your pad and the bowl brightest, rescue pads and holding spots dimmer
+    for (const p of level.data.pads) bar(p.x, p.y, p.w, p.kind === 'start' ? 1 : 0.6);
+    bar(level.bowl.cx - level.bowl.halfW, level.bowl.rimY + 20, level.bowl.halfW * 2, 1);
+    for (const c of level.cradles) bar(c.cx - c.halfW, c.rimY + 20, c.halfW * 2, 0.55);
     // tanks beyond the map's frame stay off it (not squashed onto its edge): HYPNOTIZE's secret clifftop tanks
     const onMap = (y: number) => y >= bounds.y0 && y <= bounds.y1;
-    for (const t of game.fuelTanks) if (t.alive && onMap(t.pos.y - 10)) pip({ x: t.pos.x, y: t.pos.y - 10 }, COLORS.fuel, 2, true);
+    for (const t of game.fuelTanks) if (t.alive && onMap(t.pos.y - 10)) pip({ x: t.pos.x, y: t.pos.y - 10 }, 0.65, 2, 'square');
     // enemies are deliberately left off (owner's call): you find them by flying
     const orb = game.orb;
-    if (!orb.delivered && orb.pos.x > -9999) pip(orb.pos, COLORS.orb, 3);
-    if (game.alive && Math.sin(this.clock * 8) > -0.6) pip(game.heli.pos, COLORS.heli, 3.2);
+    if (!orb.delivered && orb.pos.x > -9999) pip(orb.pos, 1, 3.2, 'ring');
+    if (game.alive && Math.sin(this.clock * 8) > -0.6) {
+      pip(game.heli.pos, 1, 3.4);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(230,255,235,0.9)'; // a hot white-green core
+      const m = toMap(game.heli.pos);
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+
+    // CRT: scanlines, then a vignette darkening the corners
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    for (let yy = y0 - 6; yy < y0 + h + 6; yy += 3) ctx.fillRect(x0 - 6, yy, w + 12, 1);
+    const vg = ctx.createRadialGradient(x0 + w / 2, y0 + h / 2, Math.min(w, h) * 0.35, x0 + w / 2, y0 + h / 2, Math.hypot(w, h) * 0.62);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(x0 - 6, y0 - 6, w + 12, h + 12);
     ctx.restore();
-    brackets(ctx, x0 - 12, y0 - 12, w + 24, h + 24, C.hud, 0.6);
+    // the screen's rim, faintly lit
+    ctx.save();
+    roundRect(ctx, x0 - 6, y0 - 6, w + 12, h + 12, 8);
+    ctx.strokeStyle = phos(0.25);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+    brackets(ctx, x0 - 12, y0 - 12, w + 24, h + 24, phos(1), 0.6);
   }
 
   /**
@@ -1587,7 +1833,8 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.globalCompositeOperation = 'source-over';
 
-    // score "pop" when it changes
+    // the score brightens briefly when it changes (it used to grow too, poking out of its box during
+    // the tally; owner, 2026-11-30)
     if (game.score !== this.lastScore) {
       this.scorePop = 1;
       this.lastScore = game.score;
@@ -1599,12 +1846,12 @@ export class Renderer {
     const rowY = 10 + rowH / 2; // centre line of both top boxes
     const pop = this.scorePop;
     const scoreStr = String(game.score).padStart(6, '0');
-    ctx.save();
-    ctx.font = `bold 32px ${FONT}`;
-    const scoreW = ctx.measureText(scoreStr).width;
-    ctx.restore();
-    hudBox(ctx, 12, 10, scoreW + 24, rowH, COLORS.heli);
-    text(ctx, scoreStr, 24, rowY + 1, 32 + pop * 6, pop > 0 ? '#fff4b0' : COLORS.heli, 'left');
+    // the score and status boxes are little green monochrome monitors, like the minimap (owner, 2026-11-30)
+    const flick = 0.93 + 0.07 * Math.sin(this.clock * 53) * Math.sin(this.clock * 7.3);
+    const scoreW = readoutWidth(scoreStr, 32);
+    crtBox(ctx, 12, 10, scoreW + 24, rowH);
+    readout(ctx, scoreStr, 24, rowY + 1, 32, pop > 0 ? 'rgba(225,255,230,1)' : phos(1), flick);
+    crtGlass(ctx, 12, 10, scoreW + 24, rowH);
 
     // ---- top right, one line: time bonus, hostage icon + rescued count, orb lamp (no labels)
     const t = game.bonusTime;
@@ -1612,26 +1859,22 @@ export class Renderer {
     const out = t <= 0;
     // hostages you're carrying right now, out of the level's total
     const rescuedStr = game.survivors.length ? `${game.survivors.filter((s) => s.state === 'aboard').length}/${game.survivors.length}` : '';
-    ctx.save();
-    ctx.font = `bold 30px ${FONT}`;
-    const clockW = ctx.measureText('0:00.0').width; // fixed width so the box doesn't twitch
-    ctx.font = `bold 24px ${FONT}`;
-    const rescW = rescuedStr ? ctx.measureText(rescuedStr).width : 0;
-    ctx.restore();
+    const clockW = readoutWidth('0:00.0', 30); // fixed width so the box doesn't twitch
+    const rescW = rescuedStr ? readoutWidth(rescuedStr, 24) : 0;
     const orbR = 11;
     const figsW = 15; // one little figure, so you know what the count is
     const bw = 16 + clockW + (rescuedStr ? 24 + figsW + 10 + rescW : 0) + 24 + orbR * 2 + 16;
     const bh = rowH;
     const bx = this.w - 12 - bw;
     const by = 10;
-    hudBox(ctx, bx, by, bw, bh, C.hud);
+    crtBox(ctx, bx, by, bw, bh);
     let cx = bx + 16;
-    text(ctx, clockStr, cx, rowY + 1, 30, out ? 'rgba(159,232,255,0.4)' : C.hud, 'left');
+    readout(ctx, clockStr, cx, rowY + 1, 30, out ? phos(0.35) : phos(1), flick);
     cx += clockW + 24;
     if (rescuedStr) {
-      this.drawHostageIcon(cx + 6, rowY + 12, 1.25);
+      this.drawHostageIcon(cx + 6, rowY + 12, 1.25, flick);
       cx += figsW + 10;
-      text(ctx, rescuedStr, cx, rowY + 1, 24, COLORS.survivor, 'left', 1);
+      readout(ctx, rescuedStr, cx, rowY + 1, 24, phos(1), flick);
       cx += rescW + 24;
     }
     const lx = cx + orbR;
@@ -1658,7 +1901,10 @@ export class Renderer {
     const lit = game.orb.delivered;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = lit ? COLORS.orb : 'rgba(255,61,242,0.4)';
+    // the orb lamp: the one touch of colour on the green monitor, a soft magenta from the orb itself
+    // (owner, 2026-11-30); a dim ring until delivery, then a bright pulsing glow
+    const orbTint = (al: number) => `rgba(255,110,240,${al})`;
+    ctx.strokeStyle = lit ? orbTint(1) : orbTint(0.4);
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(lx, ly, orbR, 0, Math.PI * 2);
@@ -1666,17 +1912,18 @@ export class Renderer {
     if (lit) {
       const pulse = 0.8 + 0.2 * Math.sin(this.clock * 5);
       const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, 26 * pulse);
-      g.addColorStop(0, 'rgba(255,230,252,1)');
-      g.addColorStop(0.3, 'rgba(255,61,242,0.75)');
-      g.addColorStop(1, 'rgba(255,61,242,0)');
+      g.addColorStop(0, 'rgba(255,235,252,1)');
+      g.addColorStop(0.3, orbTint(0.7));
+      g.addColorStop(1, orbTint(0));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(lx, ly, 26 * pulse, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
+    crtGlass(ctx, bx, by, bw, bh);
 
-    // ---- bottom right: minimap
+    // ---- minimap (top centre)
     this.drawMinimap(game);
 
     // ---- first-level tutorial hint
@@ -1694,9 +1941,10 @@ export class Renderer {
       if (m.title) {
         this.drawTitleCard(m.text, m.t, a, my - 45); // a little higher: the tilt drops its left end
       } else {
-        text(ctx, m.text, this.w / 2, my, size, m.color, 'center', a);
-        if (m.sub) text(ctx, m.sub, this.w / 2, my + size * 0.75, Math.min(24, (this.w * 0.92) / (m.sub.length * 0.62)), C.hud, 'center', a * 0.9);
+        text(ctx, m.text, this.w / 2, my, size, m.color, 'center', a, HUD_FONT); // the score/status boxes' face
+        if (m.sub) text(ctx, m.sub, this.w / 2, my + size * 0.75, Math.min(24, (this.w * 0.92) / (m.sub.length * 0.62)), C.hud, 'center', a * 0.9, HUD_FONT);
         if (game.tally && game.tally.stage !== 'done') this.drawTally(game, my + size * 0.9);
+        else if (game.tally && game.stars) this.drawResultStars(game, my + size * 0.9 + 110);
       }
     }
 
@@ -1898,6 +2146,25 @@ function drawPerson(ctx: CanvasRenderingContext2D, x: number, y: number, k: numb
     }
   });
   ctx.restore();
+}
+
+/** Phosphor green for the minimap's monochrome monitor, at an alpha. */
+const PHOS_RGB = 'rgba(90,255,130,';
+function phos(a: number): string {
+  return `${PHOS_RGB}${a})`;
+}
+
+/** A five-pointed star, point up. */
+export function starPath(x: number, y: number, r: number): Path2D {
+  const p = new Path2D();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? r * 0.45 : r;
+    if (i === 0) p.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    else p.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  p.closePath();
+  return p;
 }
 
 function glow(ctx: CanvasRenderingContext2D, path: Path2D, color: string | CanvasGradient, width: number, intensity = 1): void {
@@ -2114,6 +2381,38 @@ function hudBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, 
   ctx.restore();
 }
 
+/** A HUD box as a little green monochrome monitor: dark phosphor glass and a softly lit green rim. Draw its contents, then crtGlass(). */
+function crtBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgba(1,10,3,0.82)';
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = phos(0.45);
+  ctx.lineWidth = 1.2;
+  ctx.shadowColor = phos(0.8);
+  ctx.shadowBlur = 8;
+  roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 8);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** The monitor's glass over a crtBox's contents: scanlines and a vignette darkening the corners. */
+function crtGlass(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  roundRect(ctx, x + 1, y + 1, w - 2, h - 2, 7);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  for (let yy = y + 1; yy < y + h; yy += 3) ctx.fillRect(x, yy, w, 1);
+  const vg = ctx.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * 0.3, x + w / 2, y + h / 2, Math.hypot(w, h) * 0.6);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
 function brackets(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string, alpha: number): void {
   const L = 16;
   const p = new Path2D();
@@ -2155,15 +2454,46 @@ function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, col
 const TEXT_CACHE_MAX = 400;
 const textCache = new Map<string, { img: HTMLCanvasElement; left: number; top: number; w: number }>();
 
-function glowTextImage(s: string, px: number, blur: number, color: string) {
-  const key = `${px}|${blur}|${color}|${s}`;
+/** Width of one digit slot and of other characters in the HUD font, at a size. */
+function readoutMetrics(size: number): { digit: number; char: (c: string) => number } {
+  const probe = readoutProbe ?? (readoutProbe = document.createElement('canvas').getContext('2d')!);
+  probe.font = `bold ${size}px ${HUD_FONT}`;
+  let digit = 0;
+  for (let d = 0; d <= 9; d++) digit = Math.max(digit, probe.measureText(String(d)).width);
+  return { digit, char: (c) => (c >= '0' && c <= '9' ? digit : probe.measureText(c).width) };
+}
+let readoutProbe: CanvasRenderingContext2D | null = null;
+
+/** How wide a readout() of this string is. */
+function readoutWidth(s: string, size: number): number {
+  const m = readoutMetrics(size);
+  let w = 0;
+  for (const c of s) w += m.char(c);
+  return w;
+}
+
+/** A HUD number in the tech font, digits centred in fixed slots like a digital readout (left-aligned at x). */
+function readout(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, alpha = 1): void {
+  const m = readoutMetrics(size);
+  let cx = x;
+  for (const c of s) {
+    const w = m.char(c);
+    text(ctx, c, cx + w / 2, y, size, color, 'center', alpha, HUD_FONT);
+    cx += w;
+  }
+}
+
+function glowTextImage(s: string, px: number, blur: number, color: string, family = FONT) {
+  // (a font still loading would bake the fallback into the cache: key on whether it's ready)
+  const ready = family === FONT || hudFontReady();
+  const key = `${px}|${blur}|${color}|${family}|${ready}|${s}`;
   const hit = textCache.get(key);
   if (hit) {
     textCache.delete(key); // keep recently used entries at the end (oldest get evicted first)
     textCache.set(key, hit);
     return hit;
   }
-  const font = `bold ${px}px ${FONT}`;
+  const font = `bold ${px}px ${family}`;
   const probe = document.createElement('canvas').getContext('2d')!;
   probe.font = font;
   probe.textBaseline = 'middle';
@@ -2184,8 +2514,10 @@ function glowTextImage(s: string, px: number, blur: number, color: string) {
   c.fillStyle = color;
   c.fillText(s, pad, pad + asc);
   c.shadowBlur = 0;
-  c.globalAlpha = 0.6;
-  c.fillStyle = '#ffffff';
+  // a hot core: white on most text; on the green monitor boxes a faint green-white, so they read as phosphor
+  const phosphor = color.startsWith(PHOS_RGB);
+  c.globalAlpha = phosphor ? 0.3 : 0.6;
+  c.fillStyle = phosphor ? '#d8ffe0' : '#ffffff';
   c.fillText(s, pad, pad + asc);
   const entry = { img, left: pad, top: pad + asc, w: m.width };
   textCache.set(key, entry);
@@ -2202,13 +2534,14 @@ function text(
   color: string,
   align: CanvasTextAlign,
   alpha = 1,
+  family = FONT,
 ): void {
   if (alpha <= 0) return;
   const t = ctx.getTransform();
   if (t.b === 0 && t.c === 0 && t.a > 0 && t.d > 0) {
     // axis-aligned (all HUD text): draw from the cache in device pixels
     const px = Math.round(size * t.a * 2) / 2;
-    const e = glowTextImage(s, px, Math.round(size * 0.8 * 2) / 2, color);
+    const e = glowTextImage(s, px, Math.round(size * 0.8 * 2) / 2, color, family);
     const dx = t.a * x + t.e - (align === 'center' ? e.w / 2 : align === 'right' || align === 'end' ? e.w : 0);
     const dy = t.d * y + t.f;
     ctx.save();
@@ -2222,7 +2555,7 @@ function text(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = clamp(alpha, 0, 1);
-  ctx.font = `bold ${size}px ${FONT}`;
+  ctx.font = `bold ${size}px ${family}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.shadowColor = color;

@@ -1,4 +1,8 @@
-import { controlLabel, lastDevice } from './bindings';
+import { controlLabel, hasBinding, lastDevice } from './bindings';
+
+/** The button that tethers/refuels, or shields: the one-button control, unless the player unbound it for the split ones. */
+const tetherKey = () => controlLabel(hasBinding('beam') || !hasBinding('tether') ? 'beam' : 'tether');
+const shieldKey = () => controlLabel(hasBinding('beam') || !hasBinding('shield') ? 'beam' : 'shield');
 import type { Game } from './game';
 import type { PadData } from './level';
 import type { Vec } from './math';
@@ -72,7 +76,7 @@ export const TIPS: TipDef[] = [
   },
   {
     id: 'fuel',
-    lines: () => ['HOVER OVER A FUEL TANK', `HOLD ${controlLabel('beam')} TO REFUEL`],
+    lines: () => ['HOVER OVER A FUEL TANK', `HOLD ${tetherKey()} TO REFUEL`],
     anchor: (g) => {
       // only when there's room in your tank (5% or more) (Space does nothing over a tank when you're full)
       if (g.orb.attached || g.fuel > g.cfg.fuelMax * 0.95) return null;
@@ -91,7 +95,7 @@ export const TIPS: TipDef[] = [
   },
   {
     id: 'orb',
-    lines: () => ['HOVER OVER THE ORB', `HOLD ${controlLabel('beam')} TO TETHER IT`],
+    lines: () => ['HOVER OVER THE ORB', `HOLD ${tetherKey()} TO TETHER IT`],
     anchor: (g) => (!g.orb.attached && !g.orb.delivered && !g.orb.free && near(g, g.orb.pos) ? { world: g.orb.pos, lift: 60 } : null),
     done: (g) => g.orb.attached,
     close: (g) => g.orbInReach(),
@@ -99,7 +103,7 @@ export const TIPS: TipDef[] = [
   },
   {
     id: 'bowl',
-    lines: () => ['LOWER THE ORB IN', `TAP ${controlLabel('beam')} TO LET GO`],
+    lines: () => ['LOWER THE ORB IN', `TAP ${tetherKey()} TO LET GO`],
     anchor: (g) => {
       const b = g.level.data.bowl;
       return g.orb.attached && near(g, b, 1.3) ? { world: b, lift: 70 } : null;
@@ -151,7 +155,7 @@ export const TIPS: TipDef[] = [
   },
   {
     id: 'fight',
-    lines: () => [`${controlLabel('fire')} TO FIRE · ${controlLabel('flip')} TO TURN AROUND`, `HOLD ${controlLabel('beam')} FOR A SHIELD`],
+    lines: () => [`${controlLabel('fire')} TO FIRE · ${controlLabel('flip')} TO TURN AROUND`, `HOLD ${shieldKey()} FOR A SHIELD`],
     anchor: (g) => {
       if (!g.exposed) return null;
       const p =
