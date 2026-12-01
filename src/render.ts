@@ -102,7 +102,17 @@ export class Renderer {
   private terrainAll: Path2D | null = null;
   private terrainEdge: Path2D | null = null;
   private rockPattern: CanvasPattern | null = null;
+  private rockPatternRetro: boolean | null = null;
+  /** The current look's renderer parts (set by main.ts from looks.ts). */
+  look: { grain: boolean; retroRock: boolean; rockFill?: string; vector?: boolean; sunny?: boolean } = { grain: true, retroRock: true };
+  private dirtPattern: CanvasPattern | null = null;
+  private grassPattern: CanvasPattern | null = null;
+  /** SUNNY DAY's grass tufts along the level's surfaces, built with the terrain: [dark blades, light blades] */
+  private tufts: [Path2D, Path2D] | null = null;
+  private clouds: HTMLCanvasElement | null = null;
   private nebula: HTMLCanvasElement | null = null;
+  private grainTiles: (CanvasPattern | null)[] | null = null;
+  private phosphor: HTMLCanvasElement | null = null;
   private terrainFor: unknown = null;
   private cam = { x: 0, y: 0, init: false };
   private groundY: number | null = null;
@@ -277,30 +287,35 @@ export class Renderer {
     const bg = ctx.createLinearGradient(0, 0, 0, this.h);
     bg.addColorStop(0, C.bgTop);
     bg.addColorStop(1, C.bgBottom);
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, this.w, this.h);
-    this.drawStars();
-    this.drawNebula();
+    // SUNNY DAY draws the world on a clear canvas and slips the sky in behind it afterwards (see
+    // sunnySky), so the neon's additive glow lands on nothing instead of washing out against the blue
+    if (this.look.sunny) ctx.clearRect(0, 0, this.w, this.h);
+    else {
+      ctx.fillStyle = this.look.vector ? '#000' : bg;
+      ctx.fillRect(0, 0, this.w, this.h);
+    }
+    if (!this.look.vector && !this.look.sunny) {
+      this.drawStars();
+      this.drawNebula();
+    }
 
     const shake = game.shake * game.shake * 14;
     const sx = (Math.random() - 0.5) * shake;
     const sy = (Math.random() - 0.5) * shake;
 
-    // distant parallax ridge
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.translate(this.w / 2, this.h / 2);
-    ctx.scale(scale * 0.8, scale * 0.8);
-    ctx.translate(-this.cam.x * 0.35, -this.cam.y * 0.25 + 420);
-    const ridge = new Path2D();
-    this.far.forEach((p, i) => (i ? ridge.lineTo(p.x, p.y) : ridge.moveTo(p.x, p.y)));
-    ctx.save();
-    const ridgeFill = new Path2D(ridge);
-    ridgeFill.lineTo(this.far[this.far.length - 1].x, 2000);
-    ridgeFill.lineTo(this.far[0].x, 2000);
-    ctx.fillStyle = 'rgba(20,6,50,0.55)';
-    ctx.fill(ridgeFill);
-    ctx.restore();
-    glow(ctx, ridge, C.far, 1.5, 0.35 * config.glow);
+    // distant parallax ridge (SUNNY DAY slips its hills in behind the finished world instead, with
+    // the sky: drawn first, glows landing on them came out paler than over open sky)
+    if (!this.look.sunny) {
+      const ridge = this.ridgeAt(scale);
+      ctx.save();
+      const ridgeFill = new Path2D(ridge);
+      ridgeFill.lineTo(this.far[this.far.length - 1].x, 2000);
+      ridgeFill.lineTo(this.far[0].x, 2000);
+      ctx.fillStyle = this.look.vector ? '#000' : 'rgba(20,6,50,0.55)';
+      ctx.fill(ridgeFill);
+      ctx.restore();
+      glow(ctx, ridge, C.far, 1.5, 0.35 * config.glow);
+    }
 
     // world
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -308,6 +323,7 @@ export class Renderer {
     ctx.scale(scale, scale);
     ctx.translate(-this.cam.x, -this.cam.y);
 
+    if (this.look.vector) vectorFills(ctx, true);
     this.drawBackdrop(game);
     this.drawPedestal(game); // before the rock, so its buried foot is hidden
     this.drawCradles(game);
@@ -333,8 +349,11 @@ export class Renderer {
     this.drawShards(game);
     this.drawParticles(game);
     this.drawRings(game);
+    if (this.look.vector) vectorFills(ctx, false);
 
-    if (config.glow > 0) this.bloom();
+    if (config.glow > 0 && !this.look.sunny) this.bloom();
+    if (this.look.vector) this.vectorBeam();
+    if (this.look.sunny) this.sunnySky();
     if (game.screenFlash > 0) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = 'lighter';
@@ -344,13 +363,129 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
+    if (this.look.grain) this.drawCrtGrain();
+
     // screen-space
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
-    if (this.overlay) ctx.drawImage(this.overlay, 0, 0);
+    // (the faint scanlines and dark corners would only dirty SUNNY DAY's bright sky)
+    if (this.overlay && !this.look.sunny) ctx.drawImage(this.overlay, 0, 0);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showHud) this.drawHud(game);
+  }
+
+  /**
+   * CRT grain (owner, 2026-11-30: "the space background and the texture both need crt grain"):
+   * live static over the whole world view (space, rock and all), under the HUD. A few pre-made noise
+   * tiles, swapped ~24 times a second at a random offset so the pattern never visibly repeats; one
+   * full-screen pattern fill per frame. Part of the retro looks (looks.ts).
+   */
+  private drawCrtGrain(): void {
+    if (!this.grainTiles) this.grainTiles = grainTiles(this.ctx);
+    const ctx = this.ctx;
+    const f = Math.floor(this.clock * 24);
+    const tile = this.grainTiles[f % this.grainTiles.length];
+    if (!tile) return;
+    const ox = hash2(f, 17) * 256;
+    const oy = hash2(f, 91) * 256;
+    ctx.save();
+    ctx.setTransform(this.dpr * 1.5, 0, 0, this.dpr * 1.5, 0, 0); // grains ~1.5 px, a touch chunky
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.translate(-ox, -oy);
+    ctx.fillStyle = tile;
+    ctx.fillRect(ox, oy, this.w / 1.5 + 1, this.h / 1.5 + 1);
+    ctx.restore();
+  }
+
+  /**
+   * The VECTOR look's display (owner, 2026-11-30: "as purely, realistically vector as possible", for
+   * a vector-craze friend). A vector monitor has no frame buffer: the beam redraws every line each
+   * refresh and the phosphor glows on briefly after it passes. So:
+   *  - phosphor persistence: each frame is kept in a buffer that fades with a short time constant
+   *    (~40 ms, starting at 70%), and the new frame lightens over it, so anything moving leaves a brief comet trail
+   *    while still things stay exactly as bright;
+   *  - refresh flicker: a slight, uneven dip in brightness each frame, as a busy display's refresh
+   *    rate wavers.
+   * Two full-screen copies a frame, in this look only.
+   */
+  private vectorBeam(): void {
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    if (!this.phosphor || this.phosphor.width !== cw || this.phosphor.height !== ch) {
+      this.phosphor = document.createElement('canvas');
+      this.phosphor.width = cw;
+      this.phosphor.height = ch;
+    }
+    const p = this.phosphor.getContext('2d')!;
+    // a fast phosphor (the first afterimage already well down, gone within a few frames): longer
+    // smeared the whole scene whenever the camera moved
+    const keep = 0.7 * Math.exp(-Math.min(0.1, this.frameDt) / 0.04);
+    p.globalCompositeOperation = 'source-over';
+    p.globalAlpha = 1 - keep;
+    p.fillStyle = '#000';
+    p.fillRect(0, 0, cw, ch);
+    p.globalAlpha = 1;
+    p.globalCompositeOperation = 'lighten';
+    p.drawImage(this.canvas, 0, 0);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(this.phosphor, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.03 + Math.random() * 0.05;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.restore();
+  }
+
+  /** Set the parallax transform for the distant ridge and return its outline. */
+  private ridgeAt(scale: number): Path2D {
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.translate(this.w / 2, this.h / 2);
+    ctx.scale(scale * 0.8, scale * 0.8);
+    ctx.translate(-this.cam.x * 0.35, -this.cam.y * 0.25 + 420);
+    const ridge = new Path2D();
+    this.far.forEach((p, i) => (i ? ridge.lineTo(p.x, p.y) : ridge.moveTo(p.x, p.y)));
+    return ridge;
+  }
+
+  /**
+   * SUNNY DAY's sky (owner, 2026-12-01: "a sunny blue sky for the background instead of darkness,
+   * stars and caves"): drawn behind the finished world. Fluffy pixel clouds drift with slow parallax
+   * in front of a blue gradient, deep at the top and pale toward the horizon.
+   */
+  private sunnySky(): void {
+    if (!this.clouds) this.clouds = cloudTexture();
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.globalAlpha = 1;
+    // hazy distant hills, nearest the world, then clouds behind them, then the sky
+    const ridge = this.ridgeAt(this.viewScale);
+    ridge.lineTo(this.far[this.far.length - 1].x, 2000);
+    ridge.lineTo(this.far[0].x, 2000);
+    ctx.fillStyle = 'rgb(150,196,214)';
+    ctx.fill(ridge);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const tex = this.clouds;
+    const s = 3; // blocky pixel clouds (blown up with hard edges)
+    const tw = tex.width * s;
+    const th = tex.height * s;
+    const ox = -((((this.cam.x * 0.08 + this.clock * 6) % tw) + tw) % tw);
+    const oy = -((((this.cam.y * 0.04) % th) + th) % th);
+    ctx.imageSmoothingEnabled = false;
+    for (let x = ox; x < this.w; x += tw) for (let y = oy; y < this.h; y += th) ctx.drawImage(tex, x, y, tw, th);
+    const sky = ctx.createLinearGradient(0, 0, 0, this.h);
+    sky.addColorStop(0, '#3f8fe8');
+    sky.addColorStop(0.6, '#7cc0f5');
+    sky.addColorStop(1, '#bfe6fb');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, this.w, this.h);
+    ctx.restore();
   }
 
   /** Jump the camera straight to the heli next frame instead of easing there (after loading a save state). */
@@ -396,6 +531,7 @@ export class Renderer {
     for (const p of this.terrainPaths) this.terrainAll.addPath(p);
     // the lit edge follows only the surface facing air (seams where rocks overlap stay hidden)
     this.terrainEdge = outlinePath(game.level.outline);
+    this.tufts = grassTufts(game.level.outline);
   }
 
   private drawTerrain(game: Game): void {
@@ -403,20 +539,31 @@ export class Renderer {
     const deep = game.level.data.backdropY !== undefined;
     ctx.globalCompositeOperation = 'source-over';
     // solid rock with body: a generated stone texture, darkening with depth
-    if (!this.rockPattern) this.rockPattern = ctx.createPattern(rockTexture(), 'repeat');
-    ctx.fillStyle = this.rockPattern ?? 'rgb(10,16,40)';
+    // (a look can swap in the dithered 80s texture, or a flat untextured fill: see looks.ts)
+    if (!this.rockPattern || this.rockPatternRetro !== this.look.retroRock) {
+      this.rockPattern = ctx.createPattern(rockTexture(this.look.retroRock), 'repeat');
+      this.rockPatternRetro = this.look.retroRock;
+    }
+    if (this.look.sunny) {
+      this.drawSunnyTerrain(game);
+      return;
+    }
+    ctx.fillStyle = this.look.rockFill ?? this.rockPattern ?? 'rgb(10,16,40)';
     for (const p of this.terrainPaths) ctx.fill(p);
-    const depth = ctx.createLinearGradient(0, 350, 0, deep ? game.level.maxY : 1300);
-    depth.addColorStop(0, 'rgba(2,3,10,0)');
-    depth.addColorStop(1, deep ? 'rgba(2,3,10,0.35)' : 'rgba(2,3,10,0.75)'); // caves keep rock visible against the dark air
-    ctx.fillStyle = depth;
-    for (const p of this.terrainPaths) ctx.fill(p);
+    if (!this.look.rockFill) {
+      // (a flat fill stays one even shade all the way down)
+      const depth = ctx.createLinearGradient(0, 350, 0, deep ? game.level.maxY : 1300);
+      depth.addColorStop(0, 'rgba(2,3,10,0)');
+      depth.addColorStop(1, deep ? 'rgba(2,3,10,0.35)' : 'rgba(2,3,10,0.75)'); // caves keep rock visible against the dark air
+      ctx.fillStyle = depth;
+      for (const p of this.terrainPaths) ctx.fill(p);
+    }
     const edge = ctx.createLinearGradient(0, 350, 0, Math.max(1000, game.level.maxY - 300));
     edge.addColorStop(0, '#5afcff');
     edge.addColorStop(0.5, C.terrain);
     edge.addColorStop(1, '#7a5cff');
     // lit band just inside every surface
-    if (this.terrainAll) {
+    if (this.terrainAll && !this.look.vector) {
       ctx.save();
       ctx.clip(this.terrainAll);
       ctx.globalCompositeOperation = 'lighter';
@@ -428,8 +575,27 @@ export class Renderer {
       }
       ctx.restore();
     }
-    if (this.terrainEdge) glow(ctx, this.terrainEdge, edge, 2, config.glow);
+    if (this.terrainEdge) glow(ctx, this.terrainEdge, this.look.vector ? '#ffffff' : edge, this.look.vector ? 1.6 : 2, config.glow);
+    if (this.look.vector) {
+      // the beam dwells a moment at each vertex as it turns, so a vector display's corners burn brighter
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      for (const [a] of game.level.outline) {
+        ctx.moveTo(a.x + 1.4, a.y);
+        ctx.arc(a.x, a.y, 1.4, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
 
+    this.drawPads(game);
+  }
+
+  private drawPads(game: Game): void {
+    const ctx = this.ctx;
     for (const { pad, pts } of game.level.padPolygons) {
       // your pad: steady green. Rescue (enemy) pads: blinking red, turning yellow once you're
       // close enough that no new guard will spawn there.
@@ -460,10 +626,75 @@ export class Renderer {
     }
   }
 
+  /**
+   * SUNNY DAY's ground (owner, 2026-12-01: "brown and tan dirt for the rocks, bordered by grassy
+   * green"): pixel dirt with pebbles, darkening a little with depth, and a band of grass just inside
+   * every surface facing air: a dark green underside, bright green, a sunlit top edge, and a thin
+   * dark outline so the ground reads crisply against the sky.
+   */
+  private drawSunnyTerrain(game: Game): void {
+    const ctx = this.ctx;
+    if (!this.dirtPattern) this.dirtPattern = ctx.createPattern(dirtTexture(), 'repeat');
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = this.dirtPattern ?? 'rgb(120,80,45)';
+    // the dirt's texels stay crisp blocks while the rock's edges stay smooth (owner, 2026-12-01: the
+    // whole screen drawn in chunky pixels was too jagged: "needs some serious anti-aliasing")
+    ctx.imageSmoothingEnabled = false;
+    for (const p of this.terrainPaths) ctx.fill(p);
+    ctx.imageSmoothingEnabled = true;
+    const depth = ctx.createLinearGradient(0, 350, 0, Math.max(1300, game.level.maxY));
+    depth.addColorStop(0, 'rgba(40,20,8,0)');
+    depth.addColorStop(1, 'rgba(40,20,8,0.45)');
+    ctx.fillStyle = depth;
+    for (const p of this.terrainPaths) ctx.fill(p);
+    if (this.terrainAll && this.terrainEdge) {
+      ctx.save();
+      ctx.clip(this.terrainAll);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      // the turf: a dark rim, then blocky blade-streaked grass (crisp texels, like the dirt's), then
+      // a sunlit lip (owner, 2026-12-01: "a little grassy texture to the green borders")
+      if (!this.grassPattern) this.grassPattern = ctx.createPattern(grassTexture(), 'repeat');
+      const bands: [string | CanvasPattern, number][] = [
+        ['rgba(40,22,10,0.55)', 30], // a shadow in the dirt under the turf
+        ['#2f7d1e', 22],
+        [this.grassPattern ?? '#4cb52b', 17],
+        ['#86e04a', 4],
+      ];
+      ctx.imageSmoothingEnabled = false;
+      for (const [col, w] of bands) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = w;
+        ctx.stroke(this.terrainEdge);
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.restore();
+      // tufts of blades poking up into the air: drawn only outside the rock, so the ones along
+      // ceilings and walls (pointing into stone) vanish and only ground facing the sky grows grass
+      if (this.tufts) {
+        ctx.save();
+        const air = new Path2D();
+        air.rect(-5000, -5000, game.level.data.width + 10000, game.level.maxY + 10000);
+        air.addPath(this.terrainAll);
+        ctx.clip(air, 'evenodd');
+        ctx.fillStyle = '#2f7d1e';
+        ctx.fill(this.tufts[0]);
+        ctx.fillStyle = '#6fd03a';
+        ctx.fill(this.tufts[1]);
+        ctx.restore();
+      }
+      ctx.strokeStyle = '#1d4a12';
+      ctx.lineWidth = 1.6;
+      ctx.lineJoin = 'round';
+      ctx.stroke(this.terrainEdge);
+    }
+    this.drawPads(game);
+  }
+
   /** Underground, empty space shows dark rock instead of sky. */
   private drawBackdrop(game: Game): void {
     const y0 = game.level.data.backdropY;
-    if (y0 === undefined) return;
+    if (y0 === undefined || this.look.sunny) return; // SUNNY DAY: open sky, even underground
     const ctx = this.ctx;
     const W = game.level.data.width;
     const g = ctx.createLinearGradient(0, y0, 0, y0 + 300);
@@ -2272,10 +2503,238 @@ function nebulaTexture(): HTMLCanvasElement {
 }
 
 /**
+ * VECTOR look: a vector display can only draw lines, so while the world draws, every solid fill
+ * becomes a black shape (still hiding what's behind it, like hidden-line removal) traced by a thin
+ * line in its own colour. Glow fills (additive light) are left alone. Patched onto this one context
+ * and removed again straight after.
+ */
+function vectorFills(ctx: CanvasRenderingContext2D, on: boolean): void {
+  const c = ctx as CanvasRenderingContext2D;
+  if (!on) {
+    const own = ctx as unknown as Record<string, unknown>;
+    delete own.fill;
+    delete own.fillRect;
+    return;
+  }
+  const proto = CanvasRenderingContext2D.prototype;
+  const trace = (g: CanvasRenderingContext2D, draw: () => void, outline: () => void) => {
+    if (g.globalCompositeOperation !== 'source-over') return draw();
+    const fs = g.fillStyle;
+    const ss = g.strokeStyle;
+    const lw = g.lineWidth;
+    g.fillStyle = '#000';
+    draw();
+    g.strokeStyle = typeof fs === 'string' ? fs : '#ffffff';
+    g.lineWidth = 1.1;
+    outline();
+    g.fillStyle = fs;
+    g.strokeStyle = ss;
+    g.lineWidth = lw;
+  };
+  c.fill = function (this: CanvasRenderingContext2D, ...a: unknown[]) {
+    const path = a[0] instanceof Path2D ? a[0] : null;
+    trace(
+      this,
+      () => (proto.fill as (...x: unknown[]) => void).apply(this, a),
+      () => (path ? this.stroke(path) : this.stroke()),
+    );
+  } as CanvasRenderingContext2D['fill'];
+  c.fillRect = function (this: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+    trace(
+      this,
+      () => proto.fillRect.call(this, x, y, w, h),
+      () => this.strokeRect(x, y, w, h),
+    );
+  };
+}
+
+/**
+ * SUNNY DAY's dirt (built once): chunky 4x4 texels of brown and tan, mottled with value noise,
+ * stepped to a few shades with an ordered dither, a scatter of pale pebbles with a dark underside.
+ */
+function dirtTexture(): HTMLCanvasElement {
+  const N = 256; // in screen units; texels are 4x4
+  const T = 4;
+  const n = N / T;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d')!;
+  // tileable value noise on a coarse grid
+  const noise = (x: number, y: number, cell: number, salt: number) => {
+    const m = n / cell;
+    const fx = x / cell;
+    const fy = y / cell;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const v = (i: number, j: number) => hash2(((i % m) + m) % m + salt, ((j % m) + m) % m + salt * 3);
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    return (v(x0, y0) * (1 - sx) + v(x0 + 1, y0) * sx) * (1 - sy) + (v(x0, y0 + 1) * (1 - sx) + v(x0 + 1, y0 + 1) * sx) * sy;
+  };
+  const shades = ['#5a3a20', '#6e4828', '#835a32', '#9a6e3e', '#b4874f', '#c9a066'];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const v = noise(x, y, 16, 11) * 0.6 + noise(x, y, 4, 37) * 0.3 + hash2(x + 501, y + 77) * 0.1;
+      const d = (BAYER4[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+      const k = Math.max(0, Math.min(shades.length - 1, Math.round(v * (shades.length - 1) + d * 0.9)));
+      g.fillStyle = shades[k];
+      g.fillRect(x * T, y * T, T, T);
+    }
+  }
+  // pebbles: a pale top texel or two over a dark one
+  for (let i = 0; i < 70; i++) {
+    const x = Math.floor(hash2(i, 901) * n);
+    const y = Math.floor(hash2(i, 313) * n);
+    const wide = hash2(i, 55) < 0.4;
+    g.fillStyle = '#3e2714';
+    g.fillRect(x * T, ((y + 1) % n) * T, (wide ? 2 : 1) * T, T);
+    g.fillStyle = hash2(i, 7) < 0.5 ? '#d8bd8c' : '#a89a86';
+    g.fillRect(x * T, y * T, (wide ? 2 : 1) * T, T);
+  }
+  return c;
+}
+
+/**
+ * SUNNY DAY's turf texture (built once): 2x2 texels of mid greens, streaked with short vertical
+ * blades of lighter and darker green, so the grass band reads as grass rather than a flat stripe.
+ */
+function grassTexture(): HTMLCanvasElement {
+  const N = 64;
+  const T = 2;
+  const n = N / T;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d')!;
+  const base = ['#3f9e25', '#45a829', '#4cb52b', '#52bd2f'];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      g.fillStyle = base[Math.floor(hash2(x + 3, y + 17) * base.length)];
+      g.fillRect(x * T, y * T, T, T);
+    }
+  // blades: short vertical streaks, light ones and dark ones
+  for (let i = 0; i < 90; i++) {
+    const x = Math.floor(hash2(i, 41) * n);
+    const y = Math.floor(hash2(i, 83) * n);
+    const len = 2 + Math.floor(hash2(i, 29) * 3);
+    g.fillStyle = hash2(i, 5) < 0.55 ? '#74d640' : '#2c7a1c';
+    for (let k = 0; k < len; k++) g.fillRect(x * T, ((y + k) % n) * T, T, T);
+  }
+  return c;
+}
+
+/**
+ * SUNNY DAY's grass tufts: little clumps of pointed blades along every fairly level stretch of
+ * surface, pointing up. Built once per level; the caller clips them to the air, so only ground
+ * facing the sky keeps them. Placement is seeded by position, so tufts never shimmer or move.
+ */
+function grassTufts(edges: [Vec, Vec][]): [Path2D, Path2D] {
+  const dark = new Path2D();
+  const light = new Path2D();
+  for (const [a, b] of edges) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1 || Math.abs(dy) > Math.abs(dx) * 1.4) continue; // steep walls grow no grass
+    for (let d = 3; d < len - 2; d += 7) {
+      const t = d / len;
+      const x = a.x + dx * t;
+      const y = a.y + dy * t;
+      const h1 = hash2(Math.round(x * 3), Math.round(y * 3));
+      if (h1 < 0.35) continue; // gaps between clumps
+      const blades = 2 + Math.floor(h1 * 3);
+      for (let k = 0; k < blades; k++) {
+        const hk = hash2(Math.round(x * 7) + k * 131, Math.round(y * 5) + k * 17);
+        const bx = x + (k - (blades - 1) / 2) * 2.2 + (hk - 0.5) * 1.5;
+        const by = y + dy * ((bx - x) / (dx || 1)) + 1.5; // sit on the slope, rooted a touch inside
+        const h = 4.5 + hk * 5;
+        const lean = (hk - 0.5) * 3;
+        const p = k % 2 ? light : dark;
+        p.moveTo(bx - 1.3, by);
+        p.lineTo(bx + lean, by - h);
+        p.lineTo(bx + 1.3, by);
+        p.closePath();
+      }
+    }
+  }
+  return [dark, light];
+}
+
+/** SUNNY DAY's clouds (built once): a wide strip of fluffy, flat-shaded pixel clouds on clear sky. */
+function cloudTexture(): HTMLCanvasElement {
+  const W = 400;
+  const H = 260;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  const clouds = [
+    { x: 40, y: 40, w: 70 },
+    { x: 190, y: 90, w: 50 },
+    { x: 300, y: 30, w: 60 },
+    { x: 110, y: 180, w: 45 },
+    { x: 330, y: 200, w: 40 },
+  ];
+  const blob = (cx: number, cy: number, r: number, col: string) => {
+    g.fillStyle = col;
+    for (let y = -r; y <= r; y++) {
+      const half = Math.floor(Math.sqrt(r * r - y * y));
+      for (const wrap of [0, -W, W]) g.fillRect(cx - half + wrap, cy + y, half * 2 + 1, 1);
+    }
+  };
+  for (const pass of ['#cfe3f2', '#ffffff']) {
+    for (const cl of clouds) {
+      const lift = pass === '#ffffff' ? -2 : 0;
+      const r = Math.round(cl.w * 0.22);
+      blob(cl.x, cl.y + lift, r, pass);
+      blob(cl.x - Math.round(cl.w * 0.3), cl.y + 3 + lift, Math.round(r * 0.7), pass);
+      blob(cl.x + Math.round(cl.w * 0.32), cl.y + 2 + lift, Math.round(r * 0.8), pass);
+      g.fillStyle = pass;
+      for (const wrap of [0, -W, W]) g.fillRect(cl.x - Math.round(cl.w * 0.5) + wrap, cl.y + lift, cl.w, Math.round(r * 0.6));
+    }
+  }
+  return c;
+}
+
+/** Noise tiles for the CRT grain: speckles of light and dark, mostly faint, a few brighter. */
+function grainTiles(ctx: CanvasRenderingContext2D): (CanvasPattern | null)[] {
+  const N = 256;
+  const out: (CanvasPattern | null)[] = [];
+  for (let t = 0; t < 4; t++) {
+    const c = document.createElement('canvas');
+    c.width = c.height = N;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(N, N);
+    for (let i = 0; i < N * N; i++) {
+      const n = hash2((i % N) + t * 1013, Math.floor(i / N) + t * 7919);
+      const light = n > 0.5;
+      const amt = Math.abs(n - 0.5) * 2; // 0..1
+      const v = light ? 200 : 0;
+      img.data[i * 4] = v;
+      img.data[i * 4 + 1] = v;
+      img.data[i * 4 + 2] = v;
+      img.data[i * 4 + 3] = Math.round((light ? 42 : 60) * amt * amt);
+    }
+    g.putImageData(img, 0, 0);
+    out.push(ctx.createPattern(c, 'repeat'));
+  }
+  return out;
+}
+
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/** Repeatable 0..1 noise per integer cell. */
+function hash2(x: number, y: number): number {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
  * A tileable stone texture (built once): layered value noise for mottled rock, ridged noise for
  * lighter mineral veins, relief shading lit from the upper left, and fine grain/speckles.
  */
-function rockTexture(): HTMLCanvasElement {
+function rockTexture(retro: boolean): HTMLCanvasElement {
   const N = 512;
   let seed = 4242;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -2341,11 +2800,31 @@ function rockTexture(): HTMLCanvasElement {
       r += v * 55;
       gg += v * 70;
       b += v * 120;
-      const grain = (rnd() - 0.5) * 10;
-      const speck = rnd() < 0.004 ? 40 : rnd() < 0.006 ? -14 : 0;
-      img.data[i * 4] = Math.max(0, Math.min(255, r * relief + grain + speck));
-      img.data[i * 4 + 1] = Math.max(0, Math.min(255, gg * relief + grain + speck));
-      img.data[i * 4 + 2] = Math.max(0, Math.min(255, b * relief + grain + speck * 1.3));
+      if (!retro) {
+        // the original smooth stone (the clean neon look)
+        const grain = (rnd() - 0.5) * 10;
+        const speck = rnd() < 0.004 ? 40 : rnd() < 0.006 ? -14 : 0;
+        img.data[i * 4] = Math.max(0, Math.min(255, r * relief + grain + speck));
+        img.data[i * 4 + 1] = Math.max(0, Math.min(255, gg * relief + grain + speck));
+        img.data[i * 4 + 2] = Math.max(0, Math.min(255, b * relief + grain + speck * 1.3));
+        img.data[i * 4 + 3] = 255;
+        continue;
+      }
+      // 80s grain (owner, 2026-11-30): chunky 2x2 "pixels", the brightness snapped to a few steps
+      // with an ordered (Bayer) dither between them, like an old home computer's screen, plus a
+      // coarse grain per chunk. The colour keeps its hue; only its brightness is stepped.
+      const bx = x >> 1;
+      const by = y >> 1;
+      const lum = Math.max(1, (r + gg + b) / 3) * relief;
+      const chunkGrain = (hash2(bx, by) - 0.5) * 14;
+      const dither = (BAYER4[(by & 3) * 4 + (bx & 3)] + 0.5) / 16 - 0.5;
+      const STEP = 15;
+      const stepped = Math.max(0, Math.round((lum + chunkGrain) / STEP + dither) * STEP);
+      const speck = hash2(bx + 977, by + 331) < 0.006 ? 34 : 0;
+      const k = stepped / lum;
+      img.data[i * 4] = Math.max(0, Math.min(255, r * relief * k + speck));
+      img.data[i * 4 + 1] = Math.max(0, Math.min(255, gg * relief * k + speck));
+      img.data[i * 4 + 2] = Math.max(0, Math.min(255, b * relief * k + speck * 1.3));
       img.data[i * 4 + 3] = 255;
     }
   }

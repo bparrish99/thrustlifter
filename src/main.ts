@@ -1,3 +1,4 @@
+import { Looks } from './looks';
 import { Game, type SaveState } from './game';
 import { Input, firstGamepad } from './input';
 import { LEVELS, LEVEL_FILES, tutorialFor } from './levels';
@@ -109,6 +110,19 @@ addEventListener('keydown', (e) => {
   else void document.documentElement.requestFullscreen?.().catch(() => {});
 });
 
+// ---------------------------------------------------------------- C: switch looks (fixed key, like F)
+// Green monitor, amber monitor, colour CRT, vector, sunny day, clean neon (see looks.ts). As with F, a player's own
+// binding of C wins, and the editor keeps C for itself.
+const looks = new Looks();
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyC' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (editor.active || input.suspended) return;
+  if (Object.values(bindings).some((b) => b.keys.includes('KeyC'))) return;
+  const t = e.target;
+  if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+  looks.next();
+});
+
 // ---------------------------------------------------------------- pause screen: Q (or gamepad Y) quits to the title
 
 let quitRequested = false;
@@ -137,7 +151,7 @@ function drawPauseExtras(): void {
     ctx.fillStyle = 'rgba(207,233,255,0.8)';
     lines.forEach((l, i) => ctx.fillText(l, w / 2, y0 + i * 22));
     ctx.fillStyle = '#ffd23f';
-    ctx.fillText(`${keyName(bindings.pause.keys[0]) || 'ESC'} RESUME   ·   Q QUIT TO TITLE   ·   F FULLSCREEN${firstGamepad() ? '   ·   GAMEPAD: START RESUME, Y QUIT' : ''}`, w / 2, y0 + lines.length * 22 + 20);
+    ctx.fillText(`${keyName(bindings.pause.keys[0]) || 'ESC'} RESUME   ·   Q QUIT TO TITLE   ·   F FULLSCREEN   ·   C LOOK${firstGamepad() ? '   ·   GAMEPAD: START RESUME, Y QUIT' : ''}`, w / 2, y0 + lines.length * 22 + 20);
     ctx.restore();
   });
 }
@@ -169,6 +183,8 @@ cursorShield.style.cssText = 'position:fixed;inset:0;z-index:15;cursor:none;disp
 document.body.append(cursorShield);
 let cursorHidden = false;
 function updateCursor(): void {
+  looks.update(editor.active);
+  renderer.look = looks.current;
   const flying = !menu.open && !editor.active && !paused && game.phase !== 'complete' && (!tuning || tuning._hidden);
   if (flying === cursorHidden) return;
   cursorHidden = flying;
