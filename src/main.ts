@@ -111,7 +111,7 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------- C: switch looks (fixed key, like F)
-// Green monitor, amber monitor, colour CRT, vector, sunny day, clean neon (see looks.ts). As with F, a player's own
+// Green monitor, amber monitor, vector, sunny day, clean neon, color CRT (see looks.ts). As with F, a player's own
 // binding of C wins, and the editor keeps C for itself.
 const looks = new Looks();
 addEventListener('keydown', (e) => {

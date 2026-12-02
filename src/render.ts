@@ -701,12 +701,16 @@ export class Renderer {
     g.addColorStop(0, 'rgba(3,2,8,0)');
     g.addColorStop(1, 'rgba(3,2,8,1)');
     ctx.globalCompositeOperation = 'source-over';
+    // VECTOR outlines every solid shape, which drew the backdrop's edges as long white lines that
+    // looked like ground (owner, 2026-12-01); there it is plain black with no outline, still hiding
+    // the distant ridge underground
+    const fillRect = this.look.vector ? CanvasRenderingContext2D.prototype.fillRect.bind(ctx) : ctx.fillRect.bind(ctx);
     ctx.fillStyle = g;
-    ctx.fillRect(-200, y0, W + 400, 300);
+    fillRect(-200, y0, W + 400, 300);
     ctx.fillStyle = 'rgb(3,2,8)';
     // down past the deepest rock, wherever the backdrop starts (this used to pass the bottom's y as
     // the height, so a backdrop starting high stopped short of the bottom)
-    ctx.fillRect(-200, y0 + 300, W + 400, Math.max(0, game.level.maxY - (y0 + 300)) + 1000);
+    fillRect(-200, y0 + 300, W + 400, Math.max(0, game.level.maxY - (y0 + 300)) + 1000);
     // Plain black, no far-wall texture: the textured wall (16 stacked see-through layers to fade it
     // in) was the main frame-rate cost on cave levels on weaker machines, so the owner chose black.
   }
@@ -2170,7 +2174,9 @@ export class Renderer {
       const size = Math.min(68, (this.w * 0.92) / (m.text.length * 0.62));
       const my = 250;
       if (m.title) {
-        this.drawTitleCard(m.text, m.t, a, my - 45); // a little higher: the tilt drops its left end
+        // below the top-centre minimap (up to ~190 px down, frame included), with room for the tilt
+        // raising the letters over it (owner, 2026-12-01: the names ran into the minimap)
+        this.drawTitleCard(m.text, m.t, a, my + 30);
       } else {
         text(ctx, m.text, this.w / 2, my, size, m.color, 'center', a, HUD_FONT); // the score/status boxes' face
         if (m.sub) text(ctx, m.sub, this.w / 2, my + size * 0.75, Math.min(24, (this.w * 0.92) / (m.sub.length * 0.62)), C.hud, 'center', a * 0.9, HUD_FONT);

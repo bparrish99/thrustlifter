@@ -334,7 +334,7 @@ export class Menu {
         el('h2', {}, 'CONTROLS'),
         el('div', { class: 'menu-row menu-head' }, el('div', {}, ''), el('div', {}, 'KEY'), el('div', {}, 'ALT KEY'), el('div', {}, 'GAMEPAD')),
         ...rows,
-        el('div', { class: 'menu-note menu-fixed' }, 'F toggles fullscreen and C switches the look (green monitor, amber monitor, colour CRT, vector, sunny day, clean neon), unless you bind F or C to something above. Gamepad: the left stick always tilts, and pushing it down dives. Triggers work as analog thrust and dive.'),
+        el('div', { class: 'menu-note menu-fixed' }, 'F toggles fullscreen and C switches the look (green monitor, amber monitor, vector, sunny day, clean neon, color CRT), unless you bind F or C to something above. Gamepad: the left stick always tilts, and pushing it down dives. Triggers work as analog thrust and dive.'),
         el('div', { class: 'menu-status' }, this.note),
         el(
           'div',

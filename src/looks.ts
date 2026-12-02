@@ -37,7 +37,6 @@ export const LOOKS: Look[] = [
   // monitor rock is smooth and faded under its bright outline (owner, 2026-11-30); the tint turns the fill amber in amber
   { name: 'GREEN MONITOR', phosphor: 'rgb(70, 255, 120)', glass: true, grain: true, retroRock: true, rockFill: 'rgb(22, 62, 34)' },
   { name: 'AMBER MONITOR', phosphor: 'rgb(255, 170, 30)', glass: true, grain: true, retroRock: true, rockFill: 'rgb(22, 62, 34)' },
-  { name: 'COLOUR CRT', phosphor: null, glass: true, grain: true, retroRock: true },
   // pure black-and-white vector display, like the original Lunar Lander or Asteroids: just for fun
   // (owner, 2026-11-30). White "phosphor" with the color blend strips all colour; real vector
   // monitors had no scanlines or grain.
@@ -46,16 +45,23 @@ export const LOOKS: Look[] = [
   // by grassy green, and a sunny blue sky for the background instead of darkness, stars and caves"
   { name: 'SUNNY DAY', phosphor: null, glass: false, grain: false, retroRock: false, sunny: true },
   { name: 'CLEAN NEON', phosphor: null, glass: false, grain: false, retroRock: false },
+  // right after clean neon, and spelled the American way (owner, 2026-12-01)
+  { name: 'COLOR CRT', phosphor: null, glass: true, grain: true, retroRock: true },
 ];
 
 const KEY = 'thrustlifter.look';
+/** The original look: the default for anyone who hasn't picked one (owner, 2026-12-01), and always in the editor. */
+const CLEAN = LOOKS.find((l) => l.name === 'CLEAN NEON')!;
+const DEFAULT = LOOKS.indexOf(CLEAN);
 
 function savedIndex(): number {
   try {
-    const i = LOOKS.findIndex((l) => l.name === localStorage.getItem(KEY));
-    return i >= 0 ? i : 0;
+    let saved = localStorage.getItem(KEY);
+    if (saved === 'COLOUR CRT') saved = 'COLOR CRT'; // renamed 2026-12-01
+    const i = LOOKS.findIndex((l) => l.name === saved);
+    return i >= 0 ? i : DEFAULT;
   } catch {
-    return 0;
+    return DEFAULT;
   }
 }
 
@@ -104,7 +110,7 @@ export class Looks {
   }
 
   get current(): Look {
-    return this.editor ? LOOKS[LOOKS.length - 1] : LOOKS[this.index];
+    return this.editor ? CLEAN : LOOKS[this.index];
   }
 
   /** Switch to the next look and flash its name. */
