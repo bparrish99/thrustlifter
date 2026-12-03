@@ -1270,9 +1270,10 @@ export class Game {
   private stepEnemies(dt: number): void {
     const cfg = this.cfg;
     const h = this.heli;
-    // bring out the next guard on each post once the previous one is gone
+    // bring out the next guard on each post once the pad is free: a few seconds after the previous
+    // one lifts off (they can be in the air together), or after it's downed before taking off
     for (const post of this.posts) {
-      if (post.remaining <= 0 || this.enemies.some((e) => e.alive && e.pad === post.pad)) continue;
+      if (post.remaining <= 0 || this.enemies.some((e) => e.alive && e.pad === post.pad && (e.state === 'parked' || e.state === 'launching'))) continue;
       // nothing left to guard: once this pad's survivors have been picked up, no more guards come
       if (this.hostagesGone(post.pad)) {
         post.remaining = 0;
@@ -1325,6 +1326,9 @@ export class Game {
         if (awake && sees) {
           e.state = 'launching';
           this.events.push({ type: 'enemyLaunch', pos: e.pos });
+          // the next one on this pad comes out a random few seconds after this one lifts off
+          const post = this.posts.find((p) => p.pad === e.pad);
+          if (post) post.timer = cfg.enemyLaunchGapMin + Math.random() * Math.max(0, cfg.enemyLaunchGapMax - cfg.enemyLaunchGapMin);
         }
       } else if (e.state === 'launching') {
         target = home;

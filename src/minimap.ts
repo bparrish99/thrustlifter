@@ -31,6 +31,11 @@ export function minimapBounds(d: LevelData): MapBounds {
   ];
   const y0 = Math.min(...things) - 350; // sky above the highest object: room to climb
   const y1 = Math.max(...inner, ...things) + 60; // the deepest floor
-  // never above the level's top border (y=-1200), even if a border rock is drawn further up
-  return { x0: 0, y0: Math.max(top, -1200, y0), x1: d.width, y1: Math.min(bottom, y1) };
+  return { x0: 0, y0: Math.max(top, mapTop(d), y0), x1: d.width, y1: Math.min(bottom, y1) };
+}
+
+/** The highest the map (and the front-page drift) ever reaches: 300 below the flight ceiling (so y -1200
+ *  normally), even if a border rock is drawn further up; a secret can hold it lower with `mapTopY`. */
+export function mapTop(d: LevelData): number {
+  return d.mapTopY ?? (d.ceilingY ?? -1500) + 300;
 }

@@ -54,9 +54,13 @@ export interface LevelData {
   /** Hand-written messages painted on the sky (easter eggs only: levels otherwise carry no text).
    *  (x, y) is the centre of the text; `\n` breaks lines; `size` is the letter height (default 44). */
   notes?: { x: number; y: number; text: string; size?: number }[];
-  /** How high the heli can fly (default y -1500). Only for levels with somewhere to go above that
-   *  (HYPNOTIZE's secret clifftop); raising it on a level whose walls rise past -1500 would let you fly over them. */
+  /** How high the heli can fly (default y -1500). Set in the editor as "Extra sky height". Raising it on a
+   *  level whose walls rise past -1500 would let you fly over them. The minimap and the front-page drift
+   *  follow it (their top is 300 below it) unless `mapTopY` says otherwise. */
   ceilingY?: number;
+  /** Secrets only: the minimap and the front-page drift never show above this y, whatever the ceiling
+   *  (HYPNOTIZE: -1200, so its clifftop stays hidden). Set in the JSON; editor saves keep it. */
+  mapTopY?: number;
   /** Below this y, empty space shows a dark cave backdrop instead of sky. */
   backdropY?: number;
   /** Turrets sit at (x,y) on any surface and align to it automatically (floor, slope, wall, ceiling, pad top).

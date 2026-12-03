@@ -4,7 +4,7 @@ import { minimapBounds } from './minimap';
 /**
  * Behind the front page, the picked level drifts slowly past: the camera wanders back and forth
  * across it, starting at the launch pad. The whole view stays inside the minimap's frame, which
- * never reaches above y = -1200, so HYPNOTIZE's secret clifftop (y < -3400) can never show.
+ * never reaches above the level's map top (`mapTopY`: -1200 on HYPNOTIZE), so its secret clifftop (y < -3400) can never show.
  */
 const SPEED = 40; // world units per second, at the fastest point of each sweep
 

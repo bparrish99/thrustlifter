@@ -66,7 +66,7 @@ interface Session {
 const SESSION_KEY = 'thrustlifter.editor.session.v1';
 const clone = <T>(v: T): T => structuredClone(v);
 /** Level fields set by hand in the JSON, with no editor controls: carried over from the file on save. */
-const UNEDITED_KEYS = ['notes', 'ceilingY'] as const;
+const UNEDITED_KEYS = ['notes', 'mapTopY'] as const;
 
 export class Editor {
   active = false;
@@ -328,7 +328,9 @@ export class Editor {
       ctx.setLineDash([12 * px, 8 * px]);
       ctx.lineWidth = 1.5 * px;
       const bottom = Math.max(...d.terrain.flat().filter((_, i) => i % 2 === 1));
-      ctx.strokeRect(0, -1200, d.width, bottom + 1200);
+      // top edge = how high the heli can fly
+      const ceil = d.ceilingY ?? -1500;
+      ctx.strokeRect(0, ceil, d.width, bottom - ceil);
       ctx.setLineDash([]);
       // tight spots
       if (this.showTight) {
@@ -1259,7 +1261,7 @@ export class Editor {
     if (!confirm(`Clear everything in ${this.draft.name}? All rock and objects go; only the orb and bowl stay, to put back on the ground once you've drawn some.\n\nUndo brings it all back; nothing changes on disk until you save.`)) return;
     this.snapshot();
     const d = this.draft;
-    this.draft = { name: d.name, width: d.width, targetTime: d.targetTime, startFuelMin: d.startFuelMin, terrain: [], pads: [], orb: d.orb, bowl: d.bowl, turrets: [] };
+    this.draft = { name: d.name, width: d.width, targetTime: d.targetTime, startFuelMin: d.startFuelMin, ceilingY: d.ceilingY, mapTopY: d.mapTopY, terrain: [], pads: [], orb: d.orb, bowl: d.bowl, turrets: [] };
     this.sel = null;
     this.changed();
     this.flash('Blank canvas. Undo (Ctrl+Z) brings it back.');
@@ -1391,6 +1393,11 @@ export class Editor {
     section('LEVEL SETTINGS');
     txt('Name', () => d.name, (v) => (d.name = v.toUpperCase()));
     num('Width', () => d.width, (v) => (d.width = Math.max(800, v)), 50);
+    // how much higher than usual the heli can fly (the dashed box's top edge and the minimap follow)
+    num('Extra sky height', () => -1500 - (d.ceilingY ?? -1500), (v) => {
+      const extra = Math.max(0, Math.round(v));
+      d.ceilingY = extra > 0 ? -1500 - extra : undefined;
+    }, 100);
     num('Target time (s)', () => d.targetTime, (v) => (d.targetTime = Math.max(0, v)), 5);
     num('Respawn fuel at pad', () => d.startFuelMin, (v) => (d.startFuelMin = Math.max(0, v)));
     check('Cave backdrop', () => d.backdropY !== undefined, (v) => (d.backdropY = v ? 640 : undefined));

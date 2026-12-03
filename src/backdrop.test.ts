@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { backdropCamera } from './backdrop';
-import { minimapBounds } from './minimap';
+import { mapTop, minimapBounds } from './minimap';
 import { LEVELS } from './levels';
 import hypnotize from './levels/hypnotize.json';
 import type { LevelData } from './level';
@@ -29,7 +29,7 @@ describe('front-page backdrop drift', () => {
             expect(c.y - v.halfH).toBeGreaterThanOrEqual(b.y0 - 0.01);
             expect(c.y + v.halfH).toBeLessThanOrEqual(b.y1 + 0.01);
           }
-          expect(c.y - v.halfH).toBeGreaterThanOrEqual(-1200 - 0.01);
+          expect(c.y - v.halfH).toBeGreaterThanOrEqual(mapTop(d) - 0.01);
         }
       }
     }

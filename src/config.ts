@@ -72,7 +72,9 @@ export const DEFAULTS = {
   enemyFireRange: 560,
   enemyFireInterval: 0.9,
   enemyCharge: 0.7, // telegraph glow before each shot
-  enemyRespawn: 3, // seconds before the next guard launches after one is downed
+  enemyRespawn: 3, // seconds before the next guard appears after one is downed before taking off
+  enemyLaunchGapMin: 1, // the next guard on a pad appears this many seconds after the last one lifts off, at random
+  enemyLaunchGapMax: 3, // between min and max (they can be in the air together)
   enemySpawnClear: 400, // the next guard won't appear on its pad while you're closer than this
 
   // Enemies: balloons
@@ -94,7 +96,10 @@ export const DEFAULTS = {
 export type Config = typeof DEFAULTS;
 
 /** [version, keys reset to their new defaults]. Append when a default change must override saved tuning. */
-const MIGRATIONS: [number, (keyof Config)[]][] = [[1, ['enemyHeliSpeed', 'enemyHeliAccel', 'enemyStandoff', 'enemyLeash']]];
+const MIGRATIONS: [number, (keyof Config)[]][] = [
+  [1, ['enemyHeliSpeed', 'enemyHeliAccel', 'enemyStandoff', 'enemyLeash']],
+  [2, ['enemyLaunchGapMin', 'enemyLaunchGapMax']], // 2-5 s → 1-3 s (owner, 2026-12-02)
+];
 
 const STORAGE_KEY = 'thrustlifter.config.v2'; // bump when defaults change meaningfully
 
